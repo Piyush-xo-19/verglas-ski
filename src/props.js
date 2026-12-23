@@ -1,7 +1,7 @@
 // Everything people have put on the mountain: start hut, gates, finish, piste markers, jump lines, chairlift.
 import * as THREE from 'three';
 import { mergeGeometries } from '../vendor/utils/BufferGeometryUtils.js';
-import { matte, clamp, lerp } from './shared.js';
+import { matte, THIN, clamp, lerp } from './shared.js';
 import { Arena } from './arena.js';
 const C = x => new THREE.Color(x), M4 = () => new THREE.Matrix4();
 const box = (w, h, d, x, y, z, c, r) => part(new THREE.BoxGeometry(w, h, d), x, y, z, c, r), cyl = (r0, r1, h, x, y, z, c, r, n = 10) => part(new THREE.CylinderGeometry(r0, r1, h, n), x, y, z, c, r);
@@ -32,7 +32,7 @@ export class Props {
   markers() {
     const w = this.w, L = [], col = [RED, 0x101214, BLUE], n = []; w.routes.forEach((r, k) => { for (let z = 90; z < 3930; z += 24) for (const s of [-1, 1]) { const x = w.routeX(r, z) + s * (w.routeW(r, z) + 1.5); let clear = true; w.routes.forEach((q, j) => { if (j !== k && Math.abs(x - w.routeX(q, z)) < w.routeW(q, z) + 1) clear = false; }); if (clear) L.push([x, z, k]); } });
     const tube = (y0, y1, c = 0xffffff, r = .036) => { const g = part(new THREE.CylinderGeometry(r, r, y1 - y0, 6, 1, true), 0, (y0 + y1) / 2, 0, c); return g.index ? g.toNonIndexed() : g; }; // banded in the colour of the run and white
-    const g = mergeGeometries([tube(0, .55), tube(.85, 1.15), tube(1.45, 1.76), part(new THREE.CircleGeometry(.036, 6).rotateX(-Math.PI / 2), 0, 1.76, 0, 0xffffff)].map(q => q.index ? q.toNonIndexed() : q)); const m = this.mk = new THREE.InstancedMesh(g, this.mat, L.length), t = M4(), c = new THREE.Color(); L.forEach(([x, z, k], i) => { t.makeRotationZ(((i * 37) % 11 - 5) * .008); t.setPosition(x, w.height(x, z) - .1, z); m.setMatrixAt(i, t); m.setColorAt(i, c.set(col[k])); }); m.castShadow = true; m.frustumCulled = false; this.s.add(m); { const wg = mergeGeometries([tube(.55, .85), tube(1.15, 1.45)]), wm = new THREE.InstancedMesh(wg, this.mat, L.length); wm.instanceMatrix = m.instanceMatrix; wm.castShadow = true; wm.frustumCulled = false; this.s.add(wm); } this.poles = L.map(([x, z], i) => ({ x, z, i, a: 0, v: 0, ax: 0, y: w.height(x, z) - .1, m })).sort((a, b) => a.z - b.z);
+    const g = mergeGeometries([tube(0, .55), tube(.85, 1.15), tube(1.45, 1.76), part(new THREE.CircleGeometry(.036, 6).rotateX(-Math.PI / 2), 0, 1.76, 0, 0xffffff)].map(q => q.index ? q.toNonIndexed() : q)); const pm = matte({ vertexColors: true, roughness: .55 }, { key: 'marker', vertPars: 'uniform vec3 uThin;', vertEnd: THIN(.036, 1.6) }), m = this.mk = new THREE.InstancedMesh(g, pm, L.length), t = M4(), c = new THREE.Color(); L.forEach(([x, z, k], i) => { t.makeRotationZ(((i * 37) % 11 - 5) * .008); t.setPosition(x, w.height(x, z) - .1, z); m.setMatrixAt(i, t); m.setColorAt(i, c.set(col[k])); }); m.castShadow = true; m.frustumCulled = false; this.s.add(m); { const wg = mergeGeometries([tube(.55, .85), tube(1.15, 1.45)]), wm = new THREE.InstancedMesh(wg, pm, L.length); wm.instanceMatrix = m.instanceMatrix; wm.castShadow = true; wm.frustumCulled = false; this.s.add(wm); } this.poles = L.map(([x, z], i) => ({ x, z, i, a: 0, v: 0, ax: 0, y: w.height(x, z) - .1, m })).sort((a, b) => a.z - b.z);
   }
   /** blue dye across take-offs, as shapers spray it, with flags either side */
   dye() {

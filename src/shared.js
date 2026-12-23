@@ -9,7 +9,7 @@ export const U = {
   uHaze: { value: new THREE.Vector4(5.5e-5, 1700, 1400, 0) },     // density, base height, scale height, extra uniform fog
   uValley: { value: new THREE.Vector4(6e-3, 1500, 55, 1) },       // valley cloud: density, top, softness, brightness
   uWind: { value: new THREE.Vector2(3, 1) }, uFocus: v3(), uShadowR: { value: 50 },
-  uTrailN: { value: null }, uTrailF: { value: null }, uTrailC: { value: new THREE.Vector4(0, 0, 40, 400) }, uSnowfall: { value: 0 }, uFrame: { value: 0 }, uSH: { value: Array.from({ length: 9 }, () => new THREE.Vector3()) },
+  uTrailN: { value: null }, uTrailF: { value: null }, uTrailC: { value: new THREE.Vector4(0, 0, 40, 400) }, uSnowfall: { value: 0 }, uFrame: { value: 0 }, uPix: { value: 1 }, uThin: v3(1, 1, 0), uSH: { value: Array.from({ length: 9 }, () => new THREE.Vector3()) },
 };
 
 export const AIR = /* glsl */`
@@ -76,6 +76,9 @@ export function enhance(mat, o = {}) {
 
 /** foliage right in front of the lens, or between the lens and the skier, thins out so that a tree never blocks the view */
 export const CLEARVIEW = /* glsl */`{ vec3 fo = uFocus - cameraPosition; float L = length(vRel), k = dot(vRel, fo) / max(dot(fo, fo), .01), v = smoothstep(1.3, 2.3, L); if (k > .0 && k < .95 && dot(fo, fo) > 1.5) v = min(v, smoothstep(.8, 1.35, length(vRel - fo * k))); if (v < .999 && fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588 * mod(uFrame, 32.), vec2(.06711056, .00583715)))) >= v) discard; }`;
+
+/** a pole thinner than a pixel would come out as a row of dots: it is never drawn thinner than that (up to k times its radius) */
+export const THIN = (r, k) => `{ float t_ = clamp(uThin.z * gl_Position.w - ${r}, 0., ${(r * k).toFixed(4)}); gl_Position.xy += normalize(transformedNormal).xy * uThin.xy * t_; }`;
 
 /** depth material for alpha-tested instanced casters is handled by three itself (customDepthMaterial) */
 export const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
