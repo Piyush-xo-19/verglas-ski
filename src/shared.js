@@ -1,0 +1,93 @@
+// Uniforms and GLSL shared by every material in the game, so that snow, rock, trees and skier all sit in the same air and light.
+import * as THREE from 'three';
+
+export const PLAY = { x0: -1024, z0: 0, w: 2048, h: 4096 };
+const v3 = (x = 0, y = 0, z = 0) => ({ value: new THREE.Vector3(x, y, z) });
+export const U = {
+  uTime: { value: 0 }, uSunDir: v3(0, 1, 0), uSunCol: v3(1, 1, 1), uSkyCube: { value: null },
+  uShade: { value: null }, uTreeShade: { value: null }, uH: { value: null }, uMask: { value: null }, uFar: { value: null }, uFarN: { value: null }, uNoise: { value: null },
+  uHaze: { value: new THREE.Vector4(5.5e-5, 1700, 1400, 0) },     // density, base height, scale height, extra uniform fog
+  uValley: { value: new THREE.Vector4(6e-3, 1500, 55, 1) },       // valley cloud: density, top, softness, brightness
+  uWind: { value: new THREE.Vector2(3, 1) }, uFocus: v3(), uShadowR: { value: 50 },
+  uTrailN: { value: null }, uTrailF: { value: null }, uTrailC: { value: new THREE.Vector4(0, 0, 40, 400) }, uSnowfall: { value: 0 },
+};
+
+export const AIR = /* glsl */`
+uniform samplerCube uSkyCube; uniform vec3 uSunDir, uSunCol; uniform vec4 uHaze, uValley;
+float layerTau(float beta, float base, float scale, float y0, float dy, float d) {
+  float k = dy / scale; float a = beta * exp(-clamp((y0 - base) / scale, -6., 30.)) * d;
+  return a * (abs(k) < 1e-3 ? 1. : (1. - exp(-clamp(k, -9., 30.))) / k);
+}
+vec3 applyAir(vec3 col, vec3 rel) {
+  float d = length(rel); vec3 dir = rel / max(d, 1e-4);
+  float t1 = layerTau(uHaze.x, uHaze.y, uHaze.z, cameraPosition.y, rel.y, d) + uHaze.w * d;
+  float t2 = min(layerTau(uValley.x, uValley.y, uValley.z, cameraPosition.y, rel.y, d), 40.);
+  vec3 T1 = exp(-t1 * vec3(.62, 1., 1.55));
+  vec3 inS = textureLod(uSkyCube, vec3(dir.x, max(dir.y, .025), dir.z), 5.).rgb;
+  float mu = max(dot(dir, uSunDir), 0.); 
+  col = mix(inS, col, T1);
+  vec3 cloud = (textureLod(uSkyCube, vec3(dir.x * .3, 1., dir.z * .3), 6.).rgb * .9 + uSunCol * (.055 + .16 * pow(mu, 6.))) * uValley.w;
+  return mix(mix(cloud, inS, 1. - exp(-t1 * .8)), col, exp(-t2));
+}`;
+
+const LOCAL = /* glsl */`
+uniform sampler2D uShade, uTreeShade; uniform vec3 uFocus; uniform float uShadowR;
+vec2 playUV(vec2 p) { return (p - vec2(${PLAY.x0}., ${PLAY.z0}.)) / vec2(${PLAY.w}., ${PLAY.h}.); }
+float bakedSun(vec3 w, float lift) {
+  vec2 uv = playUV(w.xz); if (uv.x < 0. || uv.y < 0. || uv.x > 1. || uv.y > 1.) return 1.;
+  float s = texture2D(uShade, uv).z; float far = smoothstep(uShadowR * .8, uShadowR * .98, distance(w.xz, uFocus.xz));
+  return s * mix(1., texture2D(uTreeShade, uv).r, far * lift);
+}`;
+
+/** patches a built-in material: aerial perspective, baked terrain shadow, optional extra GLSL */
+export function enhance(mat, o = {}) {
+  mat.onBeforeCompile = sh => {
+    for (const k in U) sh.uniforms[k] = U[k];
+    for (const k in (o.uniforms || {})) sh.uniforms[k] = o.uniforms[k];
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRel;\n' + (o.vertPars || ''))
+      .replace('#include <fog_vertex>', 'vRel = transpose(mat3(viewMatrix)) * mvPosition.xyz;\n' + (o.vertEnd || ''));
+    if (o.vertBegin) sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', o.vertBegin);
+    if (o.vertNormal) sh.vertexShader = sh.vertexShader.replace('#include <beginnormal_vertex>', o.vertNormal);
+    let f = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRel;\n' + AIR + LOCAL + (o.fragPars || ''))
+      .replace('#include <fog_fragment>', (o.fragEnd || '') + '\ngl_FragColor.rgb = applyAir(gl_FragColor.rgb, vRel);')
+      .replace('#include <lights_fragment_begin>', `vec3 wPos = vRel + cameraPosition; float sunK = ${o.noBaked ? '1.' : `bakedSun(wPos, ${o.self ? '0.' : '1.'})`};
+        #include <lights_fragment_begin>
+        reflectedLight.directDiffuse *= sunK; reflectedLight.directSpecular *= sunK;\n` + (o.fragLight || ''));
+    if (o.fragColor) f = f.replace('#include <color_fragment>', '#include <color_fragment>\n' + o.fragColor);
+    if (o.fragNormal) f = f.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + o.fragNormal);
+    if (o.fragRough) f = f.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + o.fragRough);
+    sh.fragmentShader = f; if (o.hook) o.hook(sh);
+  };
+  mat.customProgramCacheKey = () => o.key || 'std';
+  return mat;
+}
+
+/** depth material for alpha-tested instanced casters is handled by three itself (customDepthMaterial) */
+export const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
+export const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+export const lerp = (a, b, t) => a + (b - a) * t;
+export const smooth = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
+
+/** critically damped spring towards a moving goal */
+export class Spring {
+  constructor(x = 0, w = 10, z = 1) { this.x = x; this.v = 0; this.w = w; this.z = z; }
+  to(g, dt, w = this.w) { const n = Math.max(1, Math.ceil(dt * w / .5)), h = dt / n; for (let i = 0; i < n; i++) { this.v += ((g - this.x) * w * w - 2 * this.z * w * this.v) * h; this.x += this.v * h; } return this.x; }
+  set(x) { this.x = x; this.v = 0; return this; }
+}
+
+/** full-screen pass helper */
+const quadGeo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+export class Pass {
+  constructor(frag, uniforms = {}, o = {}) {
+    this.m = new THREE.ShaderMaterial({ vertexShader: 'varying vec2 vUv; void main(){ vUv = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: 'varying vec2 vUv;\n' + frag, uniforms, depthTest: false, depthWrite: false, ...o });
+    this.mesh = new THREE.Mesh(quadGeo, this.m); this.mesh.frustumCulled = false; this.s = new THREE.Scene(); this.s.add(this.mesh); this.u = this.m.uniforms;
+  }
+  render(r, target) { const a = r.autoClear; r.autoClear = false; r.setRenderTarget(target); r.render(this.s, cam); r.autoClear = a; }
+}
+export const NOISE = /* glsl */`
+float h21(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float vn(vec2 p) { vec2 i = floor(p), f = p - i; f = f * f * (3. - 2. * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + 1.), f.x), f.y); }
+float fbm(vec2 p) { float a = .5, r = 0.; for (int i = 0; i < 6; i++) { r += a * vn(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 3.7; a *= .5; } return r; }`;

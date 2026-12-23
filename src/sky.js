@@ -1,0 +1,68 @@
+// Physically based sky: single scattering (Rayleigh + Mie + ozone) marched once per time of day into a cube map.
+import * as THREE from 'three';
+import { U, NOISE } from './shared.js';
+
+export const TIMES = {
+  dawn:   { name: 'First light', el: 9, az: -62, haze: 7e-5, valley: 1, cirrus: .75, exposure: 1.0, sun: 1, wind: 2.5, temp: -14 },
+  noon:   { name: 'Bluebird', el: 33, az: -38, haze: 3.2e-5, valley: .55, cirrus: .35, exposure: .62, sun: 1, wind: 2, temp: -6 },
+  golden: { name: 'Golden hour', el: 11.5, az: 64, haze: 8e-5, valley: 1, cirrus: .9, exposure: .95, sun: 1, wind: 3, temp: -9 },
+  storm:  { name: 'Whiteout', el: 24, az: 30, haze: 9e-5, valley: 1, cirrus: 1, exposure: .95, sun: .10, storm: 1, wind: 13, temp: -17 },
+};
+const R = THREE.MathUtils.degToRad;
+
+const SKY = /* glsl */`
+uniform vec3 uSunDir; uniform float uCirrus, uStorm, uSunK; varying vec3 vD;
+${NOISE}
+const vec3 bR = vec3(5.8e-6, 13.5e-6, 33.1e-6), bO = vec3(.65e-6, 1.88e-6, .085e-6); const float bM = 5.5e-6, Re = 6360e3, Ra = 6420e3;
+float hit(vec3 o, vec3 d, float r) { float b = dot(o, d), c = dot(o, o) - r * r, q = b * b - c; return q < 0. ? -1. : -b + sqrt(q); }
+vec3 dens(float h) { return vec3(exp(-h / 8000.), exp(-h / 1200.), max(0., 1. - abs(h - 25000.) / 15000.)); }
+vec3 od(vec3 o, vec3 d) { float L = hit(o, d, Ra) / 10.; vec3 s = vec3(0); for (int i = 0; i < 10; i++) s += dens(length(o + d * L * (float(i) + .5)) - Re) * L; return s; }
+vec3 ext(vec3 t) { return exp(-(bR * t.x + bM * 1.1 * t.y + bO * t.z)); }
+vec3 sky(vec3 d) {
+  vec3 o = vec3(0, Re + 2600., 0); d.y = max(d.y, -.01); d = normalize(d); float L = hit(o, d, Ra), mu = dot(d, uSunDir); vec3 acc = vec3(0), ms = vec3(0), sR = vec3(0), sM = vec3(0); float p = 0.;
+  for (int i = 0; i < 32; i++) { float t1 = L * pow((float(i) + 1.) / 32., 2.), dt = t1 - p; vec3 x = o + d * (p + dt * .5); p = t1; float h = length(x) - Re; vec3 dn = dens(h) * dt; acc += dn; vec3 T = ext(acc + od(x, uSunDir)); sR += T * dn.x; sM += T * dn.y; ms += ext(acc) * dn.x; }
+  float g = .78, pr = .0597 * (1. + mu * mu), pm = .1194 * (1. - g * g) * (1. + mu * mu) / ((2. + g * g) * pow(1. + g * g - 2. * g * mu, 1.5));
+  vec3 sunT = ext(od(o, uSunDir));
+  return 22. * (sR * bR * pr + sM * bM * pm + ms * bR * .010 * (sunT * .7 + .3) * (.3 + uSunDir.y));
+}
+void main() {
+  vec3 d = normalize(vD), col = sky(d); float mu = max(dot(d, uSunDir), 0.); vec3 sunT = ext(od(vec3(0, Re + 2600., 0), uSunDir)) * 22.;
+  if (d.y > 0.) { // cirrus, two sheets with domain warp
+    vec2 p = d.xz / (d.y + .10) * 1.15; vec2 w = vec2(fbm(p * .7 + 3.), fbm(p * .7 + 9.)); vec2 q = p * mat2(.86, .5, -.5, .86) * vec2(.55, 2.1) + w * 1.9;
+    float c = smoothstep(.50, .92, fbm(q) * .72 + fbm(p * .45 + 20.) * .48) * smoothstep(.0, .16, d.y) * uCirrus; float c2 = smoothstep(.55, .85, fbm(p * 3.1 + w * 2.)) * smoothstep(.45, .7, fbm(p * .6 + 40.)) * .5 * uCirrus * smoothstep(.02, .2, d.y);
+    c = clamp(c + c2, 0., 1.); float fwd = .22 + 1.0 * pow(mu, 5.) + 2.2 * pow(mu, 60.); vec3 cc = sunT * .075 * fwd + sky(vec3(d.x, .7, d.z)) * 1.1; col = mix(col, cc, c * .72);
+  }
+  if (uStorm > 0.) { float n = fbm(d.xz / (abs(d.y) + .35) * 1.6); vec3 g = vec3(.50, .55, .62) * (.62 + .34 * n + .5 * pow(mu, 4.)) * (.75 + .45 * smoothstep(-.1, .7, d.y)); col = mix(col, g, .97 * uStorm); }
+  if (d.y < 0.) { vec3 up = sky(vec3(d.x * .2, 1., d.z * .2)); vec3 snow = .82 * (sunT * uSunK * max(uSunDir.y, 0.) * .318 * .9 + up * 1.05); snow = mix(snow, vec3(.42, .46, .52), uStorm); col = mix(col, snow, smoothstep(0., -.12, d.y)); }
+  gl_FragColor = vec4(col, 1.);
+}`;
+
+export class Sky {
+  constructor(renderer, scene) {
+    this.r = renderer; this.scene = scene; this.pm = new THREE.PMREMGenerator(renderer);
+    this.rt = new THREE.WebGLCubeRenderTarget(1024, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+    this.cc = new THREE.CubeCamera(.1, 10, this.rt); this.u = { uSunDir: U.uSunDir, uCirrus: { value: .5 }, uStorm: { value: 0 }, uSunK: { value: 1 } };
+    const vs = 'varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }';
+    this.s = new THREE.Scene(); this.s.add(new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.ShaderMaterial({ side: THREE.BackSide, vertexShader: vs, fragmentShader: SKY, uniforms: this.u, depthWrite: false })));
+    this.disc = { value: 1 };
+    this.dome = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false, uniforms: { uSkyCube: U.uSkyCube, uSunDir: U.uSunDir, uSunCol: U.uSunCol, uDisc: this.disc },
+      vertexShader: 'varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.); gl_Position = p.xyww; }',
+      fragmentShader: `uniform samplerCube uSkyCube; uniform vec3 uSunDir, uSunCol; uniform float uDisc; varying vec3 vD;
+        void main(){ vec3 d = normalize(vD); vec3 c = textureLod(uSkyCube, vec3(d.x, max(d.y, .012), d.z), 0.).rgb; float a = acos(clamp(dot(d, uSunDir), -1., 1.));
+        c += uSunCol * uDisc * (14. * smoothstep(.0085, .0065, a) + .10 * exp(-a * 26.) + .03 * exp(-a * 7.)); gl_FragColor = vec4(c, 1.); }` }));
+    this.dome.frustumCulled = false; this.dome.renderOrder = -10; scene.add(this.dome);
+  }
+  set(key) {
+    const t = this.t = TIMES[key], el = R(t.el), az = R(t.az), st = t.storm || 0;           // azimuth 0 = straight down the hill
+    U.uSunDir.value.set(-Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
+    this.u.uCirrus.value = t.cirrus; this.u.uStorm.value = st; this.u.uSunK.value = t.sun; this.disc.value = st ? 0 : 1;
+    // sun colour after the atmosphere (matches the shader's extinction)
+    const m = 1 / (Math.sin(el) + .15 * Math.pow(t.el + 3.885, -1.253)) * .74, T = [5.8e-6, 13.5e-6, 33.1e-6].map((b, i) => Math.exp(-(b * 8000 * m + 5.5e-6 * 1200 * m * .6 + [.65e-6, 1.88e-6, .085e-6][i] * 15000 * m)));
+    U.uSunCol.value.set(...T).multiplyScalar(19 * t.sun);
+    U.uHaze.value.set(t.haze, 1700, 1400, st * 3.4e-3); U.uValley.value.set(7e-3 * t.valley, 1480, 60, st ? .9 : 1.12);
+    this.cc.update(this.r, this.s); U.uSkyCube.value = this.rt.texture;
+    if (this.env) this.env.dispose(); this.env = this.pm.fromCubemap(this.rt.texture); this.scene.environment = this.env.texture; this.scene.environmentIntensity = st ? 1.05 : .92;
+    return t;
+  }
+}
