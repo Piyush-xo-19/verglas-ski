@@ -1,0 +1,6 @@
+// Runs the game and its co-op server on this computer:  npm install && node tools/serve.mjs [port]
+import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url'; import { attach } from '../server/rooms.js';
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), port = +process.argv[2] || 8080;
+const T = { html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', json: 'application/json', glb: 'model/gltf-binary', bin: 'application/octet-stream', png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', woff2: 'font/woff2', wasm: 'application/wasm' };
+const s = http.createServer((q, a) => { let p; try { p = path.normalize(decodeURIComponent(q.url.split('?')[0])); } catch { p = '/'; } const f = path.join(root, p.endsWith('/') ? p + 'index.html' : p); if (!f.startsWith(root + path.sep) || /[\\/](\.|node_modules)/.test(f.slice(root.length)) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { a.writeHead(404); return a.end(); } a.writeHead(200, { 'content-type': T[path.extname(f).slice(1)] || 'application/octet-stream', 'cache-control': 'no-cache' }); fs.createReadStream(f).pipe(a); });
+attach(s); s.listen(port, () => console.log(`http://localhost:${port}`));

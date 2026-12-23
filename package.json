@@ -1,0 +1,10 @@
+{
+  "name": "verglas",
+  "private": true,
+  "type": "module",
+  "description": "Downhill skiing in the browser. The game itself needs no packages; these are for the small co-op server in api/ws.js.",
+  "dependencies": {
+    "@vercel/functions": "^3.10.0",
+    "ws": "^8.18.0"
+  }
+}
