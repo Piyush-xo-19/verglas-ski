@@ -1,0 +1,112 @@
+// Ski physics, fixed 240 Hz. Forces only: gravity, leg spring on the snow, edge grip, friction, air drag, angular momentum.
+// World axes: +Z is downhill, +Y up; facing +Z, left is +X. Yaw 0 looks down +Z and grows to the left.
+import * as THREE from 'three';
+import { clamp, lerp, smooth, damp } from './shared.js';
+const V = () => new THREE.Vector3(), wrap = a => { a = (a + Math.PI) % (2 * Math.PI); return a < 0 ? a + Math.PI : a - Math.PI; };
+export const MASS = 90, G = 9.81, STEP = 1 / 240;
+const K = 9200, C = 2 * Math.sqrt(K * MASS) * .62, LEG_MAX = 1.0, LEG_MIN = .46, SAG = MASS * G / K, SIDECUT = 17.5;
+
+export class Skier {
+  constructor(world, forest) {
+    this.w = world; this.f = forest; this.c = V(); this.v = V(); this.n = V().set(0, 1, 0); this.fw = V(); this.lf = V(); this.q = new THREE.Quaternion(); this.L = V(); this.acc = V(); this.t1 = V(); this.t2 = V(); this.t3 = V(); this.m = {}; this.g = { x: 0, z: 0 };
+    this.on = {}; this.assist = 1; this.wind = V(); this.reset(0, 40, 0);
+  }
+  emit(k, e) { this.on[k]?.(e); }
+  reset(x, z, yaw, speed = 0) {
+    this.w.normal(x, z, this.n); this.c.set(x, this.w.height(x, z), z).addScaledVector(this.n, .86); this.yaw = yaw; this.v.set(Math.sin(yaw), 0, Math.cos(yaw)); this.v.addScaledVector(this.n, -this.v.dot(this.n)).normalize().multiplyScalar(speed);
+    Object.assign(this, { mode: 'ground', yawRate: 0, phi: 0, phiV: 0, beta: 0, N: MASS * G, side: 0, leg: .86, legT: .86, load: 0, pop: 0, tuck: 0, brake: 0, wedge: 0, sw: 0, swT: 0, air: 0, bal: 1, gf: 1, edge: 0, skid: 0, crashT: 0, still: 0, airTime: 0, spin: 0, flip: 0, grab: 0, grabT: 0, absorb: 0, wind0: 0, wind1: 0, impact: 0, speed, d: .86, plant: 0, dist: 0, top: 0, slopeDeg: 0, turnSide: 1, rough: 0, brush: 0, off: 0, invuln: 1 }); this.L.set(0, 0, 0); this.basis();
+  }
+  basis() { const n = this.n; this.fw.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)); this.fw.addScaledVector(n, -this.fw.dot(n)).normalize(); this.lf.crossVectors(n, this.fw); }
+  /** i: { steer -1..1 right+, pitch -1..1 (forward+), tuck, brake, jump, grab, push } */
+  step(i, dt = STEP) {
+    if (this.mode === 'crash') { this.crashT += dt; return; }
+    this.invuln = Math.max(0, this.invuln - dt); this.tuck = damp(this.tuck, i.tuck, 7, dt); this.brake = damp(this.brake, i.brake, 9, dt); this.bal = Math.min(1, this.bal + dt * .34); this.brush = damp(this.brush, 0, 5, dt);
+    this.mode === 'air' ? this.stepAir(i, dt) : this.stepGround(i, dt); this.collide(dt);
+    this.speed = this.v.length(); this.top = Math.max(this.top, this.speed); this.dist += this.speed * dt; this.impact = damp(this.impact, 0, 6, dt); this.plant = Math.max(0, this.plant - dt);
+    if (!Number.isFinite(this.c.x + this.v.x)) this.reset(0, 40, 0);
+  }
+  drag(cda, dt) { const rel = this.t1.copy(this.v).sub(this.wind), s = rel.length(); this.acc.addScaledVector(rel, -.5 * .96 * cda * s / MASS); }      // air at ~2800 m, -8 C
+  stepGround(i, dt) {
+    const w = this.w, c = this.c, v = this.v, h = w.height(c.x, c.z, this.g), n = this.n, m = w.masks(c.x, c.z, this.m), px = n.x, pz = n.z; n.set(-this.g.x, 1, -this.g.z).normalize(); this.rough = damp(this.rough, (Math.abs(n.x - px) + Math.abs(n.z - pz)) / dt, 8, dt);
+    const d = this.d = (c.y - h) * n.y, dd = v.dot(n); this.basis(); const powder = 1 - m.groom, ice = m.ice; this.powder = powder; this.ice = ice; this.slopeDeg = Math.acos(n.y) * 57.3;
+
+    // ---- legs: a damped spring whose rest length is the skier's choice (crouch, stand, pop, absorb)
+    this.absorb = Math.max(0, this.absorb - dt); const ready = i.jump && !this.pop; this.load = ready ? Math.min(1, this.load + dt * 2.6) : this.load;
+    if (!i.jump && this.load > .12 && !this.pop) { this.pop = .20; this.popK = this.load; this.popSteer = Math.abs(i.steer) > .3 ? i.steer : this.wind0; this.popPitch = Math.abs(i.pitch) > .4 ? i.pitch : this.wind1; }
+    if (i.jump) { this.wind0 = damp(this.wind0, i.steer, 9, dt); this.wind1 = damp(this.wind1, i.pitch, 9, dt); }
+    let tgt = lerp(.86, .62, this.tuck); tgt = lerp(tgt, .74, this.brake); tgt -= .07 * Math.min(1, Math.abs(this.phi)) + .03 * smooth(8, 25, this.speed); if (this.load && !this.pop) tgt = lerp(tgt, .56, this.load); if (this.absorb) tgt = Math.min(tgt, .60);
+    if (this.pop) { this.pop -= dt; tgt = lerp(.88, .985, this.popK); if (this.pop <= 0) { this.pop = 0; this.load = 0; } }
+    this.legT = this.pop ? tgt : damp(this.legT, tgt, this.absorb ? 24 : 9, dt); let F = K * (this.legT + SAG - d) - C * (dd > 0 && this.pop ? .15 : 1) * dd; if (d < LEG_MIN) F += 60000 * (LEG_MIN - d) - 900 * Math.min(0, dd);
+    F = d > LEG_MAX ? 0 : clamp(F, 0, 14000); const N = this.N = F; this.leg = d; this.acc.set(0, -G, 0).addScaledVector(n, N / MASS);
+
+    // ---- steering: the rider commands an inclination, the skis have to earn the turn
+    const f = this.fw, l = this.lf, vt = this.t2.copy(v).addScaledVector(n, -dd), s = vt.length(); const psiV = s > .6 ? Math.atan2(vt.x, vt.z) : this.yaw, gN = Math.max(2, N / MASS);
+    const steer = Math.sign(i.steer) * Math.pow(Math.abs(i.steer), 1.35), lim = lerp(.30, 1.04, smooth(2.5, 17, s)) * lerp(1, .58, this.tuck) * lerp(1, .8, powder); this.phiC = steer * lim;
+    const wn = lerp(7.2, 5.4, smooth(10, 32, s)); this.phiV += ((this.phiC - this.phi) * wn * wn - 2 * .92 * wn * this.phiV) * dt; const p0 = this.phi; this.phi += this.phiV * dt; if (p0 * this.phi < 0 && Math.abs(this.phiC) > .35 && s > 4) { this.plant = .42; this.plantSide = this.phiC > 0 ? -1 : 1; this.emit('plant'); }
+    if (Math.abs(this.phi) > .15) this.turnSide = Math.sign(this.phi);
+    const eg = this.edge = clamp(this.phi * 1.12 + Math.sign(this.phi) * .20 * smooth(.05, .4, Math.abs(this.phi)), -1.25, 1.25), se = Math.abs(Math.sin(eg));
+    let grip = (.42 + 1.95 * se) * lerp(1, .52, ice) * lerp(1, .80, powder); const b0 = lerp(.055, .13, powder), bet = this.beta = s > .6 ? wrap(this.yaw - psiV) : 0;
+    this.wedge = damp(this.wedge, this.brake * (1 - smooth(6, 9.5, s)), 8, dt); const hock = this.brake * smooth(6, 9.5, s); this.hock = damp(this.hock || 0, hock, 9, dt);
+    // slip angle the rider holds: just enough for the turn, or skis thrown sideways to stop
+    const want = clamp(Math.tan(this.phi) * (N > 60 ? 1 : 0) / grip, -.965, .965); let bT = -b0 * Math.atanh(want); if (hock > .02) { const sd = Math.abs(i.steer) > .25 ? Math.sign(i.steer) : this.turnSide; bT = lerp(bT, -sd * 1.28, hock); }
+    const path = s > 1.5 ? clamp(-(gN * Math.tan(this.phi)) / Math.max(s, 3), -2.6, 2.6) : 0; let wT = s > 1.5 ? path * (1 - hock) + clamp((bT - bet) * lerp(11, 8, hock), -4.2, 4.2) : -steer * 1.7; if (s < 5) wT = lerp(-steer * 1.7, wT, smooth(1.2, 5, s));
+    if (N < 40) wT = this.yawRate; const aMax = lerp(34, 22, smooth(5, 25, s)); this.yawRate += clamp(wT - this.yawRate, -aMax * dt, aMax * dt); this.yaw = wrap(this.yaw + this.yawRate * dt);
+    // side force from edges; past ~20 deg of slip the edge ploughs instead of holding
+    const ab = Math.abs(bet), ab2 = ab > Math.PI / 2 ? Math.PI - ab : ab; const plough = lerp(lerp(.66, .30, ice), .88, powder); grip = lerp(grip, plough, smooth(.22, .75, ab2)); const vl = vt.dot(l), vf = vt.dot(f);
+    let Fl = 0; if (s > .05) { const sl = clamp(vl / Math.max(s, 1.2), -1, 1); Fl = -N * grip * Math.tanh(Math.asin(sl) / b0); const stop = Math.abs(vl) * MASS / dt * .6; Fl = clamp(Fl, -stop, stop); } 
+    if (this.wedge > .02 || s < 1.2) { const hold = -vl * MASS / dt * .35, mx = N * .9; Fl = lerp(Fl, clamp(hold, -mx, mx), Math.max(this.wedge, 1 - smooth(.4, 1.2, s))); }
+    const mu = lerp(lerp(.042, .026, ice), .072, powder) + .030 * se * se + this.wedge * lerp(.34, .2, ice) + (m.rock > .55 ? .45 : 0); let Ff = -Math.sign(vf) * Math.min(N * mu, Math.abs(vf) * MASS / dt) - .30 * powder * vf * Math.abs(vf) * (N > 40 ? 1 : 0);
+    if (i.push && s < 6.5 && !this.brake) { this.pushPh = ((this.pushPh || 0) + dt * 1.05) % 1; Ff += this.pushPh > .28 && this.pushPh < .72 ? 330 * (1 - s / 7) : 0; this.pushing = 1; } else this.pushing = damp(this.pushing || 0, 0, 6, dt);
+    this.acc.addScaledVector(l, Fl / MASS).addScaledVector(f, Ff / MASS); this.drag(lerp(lerp(.46, .20, this.tuck), .62, Math.max(this.brake, .6 * (this.load > .5 ? 0 : 0))), dt); this.side = Fl / MASS; this.skid = Math.sin(ab2) * s * (N > 60 ? 1 : 0); this.gf = damp(this.gf, Math.hypot(N, Fl) / (MASS * G), 14, dt);
+    v.addScaledVector(this.acc, dt); c.addScaledVector(v, dt); this.air = 0;
+    // riding switch after a half spin: skis pivot back round once settled
+    if (this.sw) { this.swT += dt; }
+    // ice wash-outs and rock cost balance
+    if (this.gf > 4.6) this.bal -= dt * 1.2; if (m.rock > .55 && s > 5) { this.bal -= dt * 2.4; this.emit('scrape', s); } if (this.bal <= 0) return this.crash('balance');
+    if (s < .35 && !i.push) this.still += dt; else this.still = 0;
+    if (d > LEG_MAX + .015) this.takeoff(i);
+  }
+  takeoff(i) {
+    this.mode = 'air'; this.airTime = 0; this.spin = this.flip = 0; this.grabT = 0; this.grabName = null; this.basis(); const up = this.t1.copy(this.n).addScaledVector(this.lf, -Math.sin(this.phi) * .35).normalize(), z = this.t2.copy(this.fw).addScaledVector(up, -this.fw.dot(up)).normalize(), x = this.t3.crossVectors(up, z);
+    this.q.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, up, z)); const k = this.pop || this.load > .1 ? Math.max(this.popK || 0, this.load) : 0, st = this.pop ? this.popSteer : i.steer, pt = this.pop ? this.popPitch : i.pitch;
+    // whatever rotation the body carries off the lip is all it gets: L is conserved from here on
+    const wy = Math.abs(st) > .3 ? -Math.sign(st) * (Math.abs(st) - .15) * lerp(1.1, 5.4, k) : 0, wx = Math.abs(pt) > .45 ? Math.sign(pt) * (Math.abs(pt) - .2) * lerp(0, 5.0, k) : 0; const I = this.inertia(0); this.w0 = [wx, wy]; this.L.set(wx * I.x, wy * I.y + this.yawRate * .25 * I.y, 0).applyQuaternion(this.q);
+    this.pop = this.load = this.wind0 = this.wind1 = 0; this.y0 = this.c.y; this.v0 = this.speed; this.emit('takeoff', { k });
+  }
+  inertia(t) { return this.I ||= V(), this.I.set(lerp(13.5, 6.2, t), lerp(4.4, 2.9, t), lerp(14, 7, t)); }          // kg m2: open -> tucked, skis included
+  stepAir(i, dt) {
+    this.airTime += dt; const c = this.c, v = this.v, q = this.q; this.acc.set(0, -G, 0); this.drag(lerp(.58, .34, this.tuck), dt); v.addScaledVector(this.acc, dt); c.addScaledVector(v, dt); this.gf = damp(this.gf, 0, 10, dt); this.N = 0; this.skid = 0;
+    const gr = i.grab ? 1 : 0; this.grab = damp(this.grab, gr, 11, dt); if (gr) { this.grabT += dt; this.grabName = i.grab; } const t = Math.max(this.tuck, this.grab * .85); this.tk = damp(this.tk || 0, t, 9, dt); const I = this.inertia(this.tk);
+    // torque-free rigid body: omega = R I^-1 R^T L
+    const qi = this.qi ||= new THREE.Quaternion(); qi.copy(q).invert(); const o = this.t1.copy(this.L).applyQuaternion(qi); o.x /= I.x; o.y /= I.y; o.z /= I.z; const bx = o.x, by = o.y; this.spin += by * dt; this.flip += bx * dt;
+    // limbs can still re-aim the body a little without any net momentum (the cat trick)
+    const spinning = Math.abs(bx) + Math.abs(by) > .8; if (!spinning) { o.y += -i.steer * .9; o.x += i.pitch * .55; }
+    o.applyQuaternion(q); const a = o.length(); if (a > 1e-6) { q.premultiply(qi.setFromAxisAngle(o.divideScalar(a), a * dt)); q.normalize(); }
+    const h = this.w.height(c.x, c.z, this.g), n = this.n.set(-this.g.x, 1, -this.g.z).normalize(), up = this.t2.set(0, 1, 0).applyQuaternion(q); const hgt = (c.y - h) * n.y; this.d = hgt; this.agl = Math.max(0, hgt - .86);
+    const vn = -v.dot(n); this.tti = vn > .1 ? Math.max(0, hgt - .8) / vn : 9; const tilt = Math.acos(clamp(up.dot(n), -1, 1));
+    // spotting the landing: level out to the slope when nearly upright
+    if (this.assist && this.tti < .75 && tilt > .01 && tilt < 1.15 && Math.abs(bx) < 3.2) { const ax = this.t3.crossVectors(up, n).normalize(), k = Math.min(tilt, dt * (1.0 + 2.4 * smooth(.75, .15, this.tti)) * this.assist * (spinning ? .6 : 1)); q.premultiply(qi.setFromAxisAngle(ax, k)); }
+    this.leg = damp(this.leg, lerp(.84, .60, this.tk) + .10 * smooth(.35, .05, this.tti) * (1 - this.tk), 9, dt); const z = this.t3.set(0, 0, 1).applyQuaternion(q); this.yaw = Math.atan2(z.x, z.z); this.phi = damp(this.phi, 0, 3, dt); this.phiV = 0;
+    const fx = c.x - up.x * this.leg, fy = c.y - up.y * this.leg, fz = c.z - up.z * this.leg, fd = (fy - this.w.height(fx, fz)) * n.y;
+    if (fd <= .02 || hgt < .42) this.land(i, vn, tilt, hgt);
+  }
+  land(i, vn, tilt, hgt) {
+    const v = this.v, psi = Math.atan2(v.x, v.z); let sl = wrap(this.yaw - psi), sw = 0; if (Math.abs(sl) > Math.PI / 2) { sw = 1; this.yaw = wrap(this.yaw + Math.PI); sl = wrap(this.yaw - psi); }
+    const hs = Math.hypot(v.x, v.z), as = Math.abs(sl) * smooth(3, 8, hs), long = this.airTime > .28; const e = { air: this.airTime, vn, tilt, slip: as, spin: this.spin, flip: this.flip, sw, grab: this.grabT, name: this.grabName, drop: vn * vn / (2 * G), dist: 0 };
+    const badTilt = tilt > lerp(.62, .95, this.assist), badSlip = as > 1.0, hard = vn > 11.5; e.q = 1 - clamp(tilt / .7, 0, 1) * .5 - clamp(as / 1.0, 0, 1) * .35 - smooth(5, 11, vn) * .35;
+    if (long && (badTilt || badSlip || hard || hgt < .40)) { this.emit('land', { ...e, crash: 1 }); return this.crash(hard ? 'impact' : badTilt ? 'over-rotated' : 'caught an edge'); }
+    this.mode = 'ground'; this.sw = sw ? 1 - this.sw : this.sw; this.swT = 0; this.yawRate = clamp(-sl * 3, -3, 3); this.grab = 0; this.impact = clamp(vn / 9, 0, 1.4); this.absorb = lerp(.12, .42, clamp(vn / 9, 0, 1)); this.legT = Math.min(this.legT, clamp(hgt - .05, .60, .86)); this.phi = clamp(-this.lfDot(), -.5, .5); this.load = this.pop = 0;
+    if (long) this.bal -= clamp((tilt - .22) * .9, 0, .5) + clamp((as - .35) * .8, 0, .5) + smooth(7.5, 11.5, vn) * .5; if (this.bal <= 0) return this.crash('balance'); if (long || vn > 2) this.emit('land', e); this.air = 0;
+  }
+  lfDot() { const up = this.t2.set(0, 1, 0).applyQuaternion(this.q); this.basis(); return up.dot(this.lf); }
+  collide(dt) {
+    const c = this.c; if (!this.f) return; const s = this.speed, y = c.y; let near = 9;
+    this.f.query(c.x, c.z, 5, 'T', t => { const dx = c.x - t.x, dz = c.z - t.z, r = Math.hypot(dx, dz), up = y - t.y; if (up > t.h || up < -1.5) return; near = Math.min(near, r); const R = t.rad + .33;
+      if (r < R && !this.invuln) { const nx = dx / (r || 1), nz = dz / (r || 1), vn = -(this.v.x * nx + this.v.z * nz); c.x = t.x + nx * R; c.z = t.z + nz * R; if (vn > 0) { this.v.x += nx * vn * 1.15; this.v.z += nz * vn * 1.15; } if (vn > 4.2) { this.emit('hit', { t, vn }); this.crash('tree'); } else if (vn > .5) { this.bal -= vn * .12; this.emit('bump', vn); } }
+      else { const cr = t.h * .19 * clamp(1 - (up + .3) / t.h, 0, 1) * smooth(.3, 1.6, up + .8); if (r < cr * .8 && s > 2) { this.v.multiplyScalar(1 - dt * 1.1); this.bal -= dt * .55; if (this.brush < .3) this.emit('brush', t); this.brush = 1; } } });
+    this.f.query(c.x, c.z, 6, 'R', o => { const dx = c.x - o.x, dy = (y - .75) - o.y, dz = c.z - o.z, r = Math.hypot(dx, dy * 1.15, dz), R = o.rad * .92 + .16; if (r < R && !this.invuln) { const nx = dx / r, ny = dy / r, nz = dz / r, vn = -(this.v.x * nx + this.v.y * ny + this.v.z * nz); c.x += nx * (R - r); c.y += ny * (R - r); c.z += nz * (R - r); if (vn > 0) { this.v.x += nx * vn; this.v.y += ny * vn; this.v.z += nz * vn; } if (vn > 5) this.crash('rock'); else if (vn > .5) { this.bal -= vn * .1; this.emit('bump', vn); } } });
+    if (near < 1.9 && near > .5 && s > 13 && !this.nm) { this.nm = 1; this.emit('near', { d: near, s }); } if (near > 4) this.nm = 0;
+    if (Math.abs(c.x) > 960 || c.z > 4075 || c.z < 12) { this.off += dt; } else this.off = 0;
+  }
+  crash(why) { if (this.mode === 'crash') return; if (this.mode === 'ground') { this.basis(); const l = this.lf.clone(), u = this.n.clone().addScaledVector(l, -Math.sin(this.phi)).normalize(), z = this.fw.clone().addScaledVector(u, -this.fw.dot(u)).normalize(); this.q.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(u, z), u, z)); } this.mode = 'crash'; this.crashT = 0; this.why = why; this.emit('crash', { why, speed: this.speed }); }
+}

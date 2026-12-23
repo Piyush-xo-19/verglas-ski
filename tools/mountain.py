@@ -119,7 +119,7 @@ for r in R:
 c0 = h[34:38, 510:514].mean(); 
 gy, gx = np.gradient(nd.gaussian_filter(h, .8), CP); slope = np.degrees(np.arctan(np.hypot(gx, gy)))
 curv = nd.gaussian_filter(h, 7) - nd.gaussian_filter(h, 1.2)
-rock = ss(slope + 9 * pn(PX / 31, PZ / 31)[0] + 5 * pn(PX / 7, PZ / 7)[0] - curv * 2.2, 43, 54) * (1 - groom)
+rock = ss(slope + 9 * pn(PX / 31, PZ / 31)[0] + 5 * pn(PX / 7, PZ / 7)[0] - curv * 2.2, 43, 54) * (1 - nd.gaussian_filter(nd.maximum_filter(groom, 9), 2))
 print('play', h.min(), h.max(), 'piste pitch', [round(float(np.degrees(np.arctan(-np.gradient(nd.map_coordinates(h, [r['z'] / 2, r['x'] / 2 + 512], order=1), 2.).mean()))), 1) for r in R], 'max', [round(float(slope[(r['z'] / 2).astype(int), (r['x'] / 2 + 512).astype(int)].max()), 1) for r in R])
 ice = ss(pn(PX / 60 + 9, PZ / 90)[0] + .5 * pn(PX / 17, PZ / 25)[0], .30, .62) * groom * ss(slope, 15, 23)
 

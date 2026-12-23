@@ -116,7 +116,7 @@ export class World {
         vec2 uv = playUV(vW.xz), p = vW.xz; float d = length(vRel); sh_ = texture2D(uShade, uv); mk_ = texture2D(uMask, uv); tr_ = trail(p, tg_);
         nW_ = normalize(vec3(sh_.x, sqrt(max(.02, 1. - dot(sh_.xy, sh_.xy))), sh_.y)); float gr = smoothstep(.35, .75, mk_.r), near = 1. - smoothstep(6., 45., d), mid = 1. - smoothstep(60., 420., d);
         vec4 n1 = texture2D(uNoise, p * vec2(.90, .55)), n2 = texture2D(uNoise, p * .173 + .3), n3 = texture2D(uNoise, p * mat2(.8, .6, -.6, .8) * vec2(.052, .021)), n4 = texture2D(uNoise, p * .0093);
-        vec2 s = ((n1.rg - .5) * .34 * near + (n2.rg - .5) * .36 * mid) * mix(1., .30, gr) + (n3.rg - .5) * .42 * (1. - gr) * mid + (n4.rg - .5) * .25 * (1. - gr);
+        vec2 s = ((n1.rg - .5) * .50 * near + (n2.rg - .5) * .55 * mid) * mix(1., .30, gr) + (n3.rg - .5) * .75 * (1. - gr) * mid + (n4.rg - .5) * .34 * (1. - gr);
         // groomer corduroy: ridges down the fall line, with the seams between machine passes
         float px = max(fwidth(p.x), fwidth(p.y)), cu = p.x + .35 * sin(p.y * .021); float cf = gr * (1. - smoothstep(.007, .026, px)); s.x += .42 * cos(cu * 6.2832 / .055) * cf * (.65 + .35 * n2.b); 
         float pass = abs(fract(cu / 5.2) - .5) * 5.2; s.x += gr * .10 * exp(-pow((pass - 2.45) / .09, 2.)) * mid; float worn = smoothstep(.55, .75, n2.a * .6 + n3.a * .4) * gr; s *= 1. - .35 * worn;
@@ -127,7 +127,7 @@ export class World {
         sn = mix(sn, sn * vec3(.90, .94, .985), tk * .55); float lit = smoothstep(.35, .95, mk_.a) * smoothstep(.60, .72, n1.a * .5 + n2.a * .5) * near; sn = mix(sn, vec3(.20, .16, .11), lit * .35);
         diffuseColor.rgb = mix(sn, rc, rk_);
         // sparkle: random facets that catch the sun
-        glint_ = 0.; if (d < 38.) { vec3 V = -normalize(vRel), Hv = normalize(V + uSunDir); float lv = clamp(log2(max(px, .0012) / .0012), 0., 6.); for (int k = 0; k < 2; k++) { float l = floor(lv) + float(k), c = .0055 * exp2(l); vec2 id = floor(p / c + float(k) * 17.); float a = h21(id), b = h21(id + 71.3); vec3 fn = normalize(nW_ + vec3(a - .5, 0., b - .5) * 1.5); float g = pow(max(dot(fn, Hv), 0.), 900.); glint_ += g * (k == 0 ? 1. - fract(lv) : fract(lv)); } glint_ *= (1. - smoothstep(14., 38., d)) * (1. - rk_); }
+        glint_ = 0.; if (d < 38.) { vec3 V = -normalize(vRel), Hv = normalize(V + uSunDir); float lv = clamp(log2(max(length(fwidth(p)) * .6, .0012) / .0012), 0., 5.); for (int k = 0; k < 2; k++) { float l = floor(lv) + float(k), c = .0055 * exp2(l); vec2 id = floor(p / c + float(k) * 17.); float a = h21(id), b = h21(id + 71.3); vec3 fn = normalize(nW_ + vec3(a - .5, 0., b - .5) * 1.5); vec2 pc = (fract(p / c + float(k) * 17.) - .5 - (vec2(b, a) - .5) * .5) * c; float g = pow(max(dot(fn, Hv), 0.), 700.) * smoothstep(.34, .10, length(pc) / max(c, .0001)) * min(1., .012 / c); glint_ += g * (k == 0 ? 1. - fract(lv) : fract(lv)); } glint_ *= (1. - smoothstep(14., 38., d)) * (1. - rk_); }
       }`,
       fragRough: `roughnessFactor = mix(mix(.70, .30, smoothstep(.3, .9, mk_.b) * .8), .85, rk_);`,
       fragNormal: `normal = normalize(mat3(viewMatrix) * nW_);`,
@@ -161,7 +161,7 @@ export class World {
       fragPars: `varying vec3 vW; uniform sampler2D uFarN; ${ROCK} vec4 f_; vec3 nW_; float rk_;`,
       fragColor: `{ if (abs(vW.x) < 1016. && vW.z > 6. && vW.z < 4088.) discard; vec2 uv = ((vW.xz - vec2(0., 2048.)) / 64. + ${n / 2}.5) / ${n}.; f_ = texture2D(uFarN, uv); vec4 a = texture2D(uNoise, vW.xz * .0011), b = texture2D(uNoise, vW.xz * .0052), c = texture2D(uNoise, vW.xz * .021);
         vec2 s = (a.rg - .5) * .85 + (b.rg - .5) * .75 + (c.rg - .5) * .5; vec3 n0 = normalize(vec3(f_.x, sqrt(max(.02, 1. - dot(f_.xy, f_.xy))), f_.y)); float st = 1. - n0.y; nW_ = normalize(n0 + vec3(-s.x, 0., -s.y) * (.25 + 1.5 * st)); float rh; vec3 rc = rockCol(vW * .22, nW_, rh);
-        rk_ = smoothstep(.0, .11, .76 - nW_.y + (b.b - .5) * .30 + (c.b - .5) * .22 - .00006 * (vW.y - 2600.)); float tr = smoothstep(2150., 1750., vW.y + (a.b - .5) * 700. + (b.b - .5) * 300.) * smoothstep(.42, .55, b.a * .6 + c.a * .4) * smoothstep(.62, .8, n0.y);
+        rk_ = smoothstep(.0, .11, .76 - nW_.y + (b.b - .5) * .30 + (c.b - .5) * .22 - .00006 * (vW.y - 2600.)); float tr = smoothstep(2150., 1750., vW.y + (a.b - .5) * 700. + (b.b - .5) * 300.) * smoothstep(.40, .56, texture2D(uNoise, vW.zx * mat2(.8, .6, -.6, .8) * .0019).a * .45 + b.a * .25 + c.a * .3) * smoothstep(.62, .8, n0.y);
         diffuseColor.rgb = mix(mix(vec3(.90, .925, .95), rc * 1.05, rk_), vec3(.055, .075, .065), tr * .85); }`,
       fragNormal: 'normal = normalize(mat3(viewMatrix) * nW_);', fragLight: 'reflectedLight.directDiffuse *= f_.z; reflectedLight.directSpecular *= f_.z * .3;' });
     this.far = new THREE.Mesh(g, m); this.far.frustumCulled = false; this.scene.add(this.far);

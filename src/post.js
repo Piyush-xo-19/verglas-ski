@@ -1,0 +1,56 @@
+// HDR pipeline: MSAA scene -> motion blur / depth of field -> bloom + sun shafts -> filmic grade.
+import * as THREE from 'three';
+import { Pass, U } from './shared.js';
+const HF = THREE.HalfFloatType;
+export class Post {
+  constructor(r) {
+    this.r = r; const T = v => ({ value: v }); this.levels = 5;
+    this.down = new Pass(`uniform sampler2D t; uniform vec2 px; uniform float first; void main(){ vec3 a = vec3(0); 
+      vec3 c0 = texture2D(t, vUv).rgb, c1 = texture2D(t, vUv + px * vec2(-1,-1)).rgb, c2 = texture2D(t, vUv + px * vec2(1,-1)).rgb, c3 = texture2D(t, vUv + px * vec2(-1,1)).rgb, c4 = texture2D(t, vUv + px).rgb;
+      if (first > .5) { c0 = min(c0, 40.); c1 = min(c1, 40.); c2 = min(c2, 40.); c3 = min(c3, 40.); c4 = min(c4, 40.);
+        #define W(c) (1. / (1. + max(c.r, max(c.g, c.b))))
+        a = (c0 * W(c0) * 2. + c1 * W(c1) + c2 * W(c2) + c3 * W(c3) + c4 * W(c4)) / (W(c0) * 2. + W(c1) + W(c2) + W(c3) + W(c4)); }
+      else a = c0 * .5 + (c1 + c2 + c3 + c4) * .125; gl_FragColor = vec4(a, 1.); }`, { t: T(null), px: T(new THREE.Vector2()), first: T(0) });
+    this.up = new Pass(`uniform sampler2D t, b; uniform vec2 px; uniform float k; void main(){ vec3 s = vec3(0); for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) s += texture2D(t, vUv + px * vec2(x, y)).rgb * (x == 0 ? 2. : 1.) * (y == 0 ? 2. : 1.); gl_FragColor = vec4(mix(texture2D(b, vUv).rgb, s / 16., k), 1.); }`, { t: T(null), b: T(null), px: T(new THREE.Vector2()), k: T(.6) });
+    this.shaft = new Pass(`uniform sampler2D t, d; uniform vec2 sun; uniform float k; void main(){ vec2 s = (sun - vUv) / 40. * .92; vec2 p = vUv + s * fract(sin(dot(gl_FragCoord.xy, vec2(12.98, 78.23))) * 43758.5); vec3 a = vec3(0); float w = 1.; for (int i = 0; i < 40; i++) { float z = texture2D(d, p).r; if (z > .99999 && p.x > 0. && p.x < 1. && p.y > 0. && p.y < 1.) a += min(texture2D(t, p).rgb, 24.) * w; w *= .962; p += s; } gl_FragColor = vec4(a / 40. * k, 1.); }`, { t: T(null), d: T(null), sun: T(new THREE.Vector2()), k: T(0) });
+    // camera motion blur; the skier rides with the camera, so pixels near him stay sharp
+    this.blur = new Pass(`uniform sampler2D t, d; uniform mat4 inv, prev; uniform vec3 cam, foc; uniform float amt, dof, fd; uniform vec2 res; uniform float nf, ff;
+      float lin(float z) { return nf * ff / (ff - z * (ff - nf)); }
+      void main(){ vec4 c = texture2D(t, vUv); float z = texture2D(d, vUv).r; vec4 w = inv * vec4(vUv * 2. - 1., z * 2. - 1., 1.); w /= w.w;
+        if (dof > .001) { float L = lin(z), coc = clamp(abs(1. / fd - 1. / L) * dof * fd * 14., 0., 14.); vec3 a = c.rgb; float n = 1.; for (int i = 1; i < 34; i++) { float r = sqrt(float(i) / 34.), th = float(i) * 2.39996; vec2 o = vec2(cos(th), sin(th)) * r * 14. / res.y * vec2(res.y / res.x, 1.) * (res.y / 900.); float L2 = lin(texture2D(d, vUv + o).r), c2 = clamp(abs(1. / fd - 1. / L2) * dof * fd * 14., 0., 14.); float k = smoothstep(r * 14. - 1.5, r * 14. + 1., L2 < L ? c2 : min(c2, max(coc, .0))); a += min(texture2D(t, vUv + o).rgb, 30.) * k; n += k; } gl_FragColor = vec4(a / n, 1.); return; }
+        vec4 q = prev * vec4(w.xyz, 1.); vec2 v = (vUv - (q.xy / q.w * .5 + .5)) * amt; float nearP = smoothstep(1.2, 2.4, distance(w.xyz, foc)); v *= nearP; float l = length(v); v *= min(1., .055 / max(l, 1e-5));
+        if (l * res.x < 1.) { gl_FragColor = c; return; }
+        float j = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5; vec3 a = vec3(0); float n = 0.;
+        for (int i = 0; i < 9; i++) { vec2 p = vUv + v * ((float(i) + j) / 8. - .5); float z2 = texture2D(d, p).r; vec4 w2 = inv * vec4(p * 2. - 1., z2 * 2. - 1., 1.); w2 /= w2.w; float k = smoothstep(1.0, 1.9, distance(w2.xyz, foc)) + .001; a += texture2D(t, p).rgb * k; n += k; } gl_FragColor = vec4(a / n, 1.); }`,
+      { t: T(null), d: T(null), inv: T(new THREE.Matrix4()), prev: T(new THREE.Matrix4()), cam: T(new THREE.Vector3()), foc: T(new THREE.Vector3()), amt: T(.5), dof: T(0), fd: T(4), res: T(new THREE.Vector2()), nf: T(.1), ff: T(1000) });
+    this.final = new Pass(`uniform sampler2D t, bl, sh; uniform float ex, bloom, vig, grain, time, sat, ca, speed, frost, fade, bars; uniform vec2 res; uniform vec3 lift, gain;
+      vec3 agx(vec3 c) { c = mat3(.842479062253094, .0784335999999992, .0792237451477643, .0423282422610123, .878468636469772, .0791661274605434, .0423756549057051, .0784336, .879142973793104) * c; 
+        c = clamp((log2(max(c, 1e-10)) + 12.47393) / 16.5, 0., 1.); vec3 x2 = c * c, x4 = x2 * x2; return 15.5 * x4 * x2 - 40.14 * x4 * c + 31.96 * x4 - 6.868 * x2 * c + .4298 * x2 + .1191 * c - .00232; }
+      vec3 eot(vec3 c) { return mat3(1.19687900512017, -.0980208811401368, -.0990297440797205, -.0528968517574562, 1.15190312990417, -.0989611768448433, -.0529716355144438, -.0980434501171241, 1.15107367264116) * c; }
+      float h(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233)) + time) * 43758.5453); }
+      void main(){ vec2 c = vUv - .5; float r2 = dot(c * vec2(res.x / res.y, 1.) * .8, c * vec2(res.x / res.y, 1.) * .8); vec2 o = c * r2 * ca; vec3 col = vec3(texture2D(t, vUv + o).r, texture2D(t, vUv).g, texture2D(t, vUv - o).b);
+        col = mix(col, texture2D(bl, vUv).rgb, bloom) + texture2D(sh, vUv).rgb; col *= ex * mix(1., smoothstep(1.35, .12, r2), vig);
+        float l = dot(col, vec3(.2126, .7152, .0722)); col = max(vec3(0), mix(vec3(l), col, sat)); col = eot(agx(col)); col = pow(max(col, 0.), vec3(2.2)); 
+        l = dot(col, vec3(.2126, .7152, .0722)); col = col * mix(lift, gain, smoothstep(0., .55, l)); col = pow(clamp(col, 0., 1.), vec3(1. / 2.2)); col = mix(col, col * col * (3. - 2. * col), .34);
+        float g = (h(gl_FragCoord.xy) + h(gl_FragCoord.xy + 7.7) - 1.) * grain; col += g * (1. - .6 * l); col = mix(col, vec3(.86, .92, .98), frost * smoothstep(.12, .85, r2)); 
+        col *= 1. - fade; if (abs(c.y) > .5 - bars) col = vec3(0); gl_FragColor = vec4(col, 1.); }`,
+      { t: T(null), bl: T(null), sh: T(null), ex: T(1), bloom: T(.09), vig: T(.55), grain: T(.028), time: T(0), sat: T(1.08), ca: T(.006), speed: T(0), frost: T(0), fade: T(0), bars: T(0), res: T(new THREE.Vector2()), lift: T(new THREE.Vector3(.93, .98, 1.08)), gain: T(new THREE.Vector3(1.03, 1.0, .965)) });
+    this.vp = new THREE.Matrix4(); this.pvp = new THREE.Matrix4(); this.sunP = new THREE.Vector4(); this.exposure = 1; this.first = true;
+  }
+  size(w, h, samples) {
+    if (this.w === w && this.h === h && this.sm === samples) return; this.w = w; this.h = h; this.sm = samples; this.main?.dispose(); this.main?.depthTexture?.dispose(); this.mid?.dispose(); this.ch?.forEach(c => c.forEach(x => x.dispose())); this.shR?.dispose();
+    this.main = new THREE.WebGLRenderTarget(w, h, { type: HF, samples, depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedIntType) }); this.mid = new THREE.WebGLRenderTarget(w, h, { type: HF, depthBuffer: false });
+    this.ch = [[], []]; for (let i = 1; i <= this.levels; i++) for (const k of [0, 1]) this.ch[k].push(new THREE.WebGLRenderTarget(Math.max(2, w >> i), Math.max(2, h >> i), { type: HF, depthBuffer: false })); this.shR = new THREE.WebGLRenderTarget(w >> 2, h >> 2, { type: HF, depthBuffer: false });
+  }
+  render(scene, cam, o, out = null) {
+    const r = this.r, b = this.blur.u, f = this.final.u; r.setRenderTarget(this.main); r.clear(); r.render(scene, cam); r.info.autoReset = false;
+    this.vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); if (this.first || o.cut) this.pvp.copy(this.vp); this.first = false; b.inv.value.copy(this.vp).invert(); b.prev.value.copy(this.pvp); b.t.value = this.main.texture; b.d.value = this.main.depthTexture; b.foc.value.copy(o.focus); b.amt.value = o.blur; b.dof.value = o.dof || 0; b.fd.value = o.fd || 4; b.res.value.set(this.w, this.h); b.nf.value = cam.near; b.ff.value = cam.far; this.pvp.copy(this.vp);
+    this.blur.render(r, this.mid); const D = this.ch[0], P = this.ch[1], d = this.down.u, u = this.up.u;
+    for (let i = 0, s = this.mid; i < this.levels; s = D[i], i++) { d.t.value = s.texture; d.px.value.set(1 / s.width, 1 / s.height); d.first.value = i ? 0 : 1; this.down.render(r, D[i]); }
+    let s = D[this.levels - 1]; for (let i = this.levels - 2; i >= 0; i--) { u.t.value = s.texture; u.b.value = D[i].texture; u.px.value.set(1 / s.width, 1 / s.height); u.k.value = .62; this.up.render(r, P[i]); s = P[i]; }
+    const sp = this.sunP.set(U.uSunDir.value.x, U.uSunDir.value.y, U.uSunDir.value.z, 0).applyMatrix4(this.vp), front = sp.w > 0 ? 1 : 0, sx = sp.x / sp.w * .5 + .5, sy = sp.y / sp.w * .5 + .5, off = Math.max(Math.abs(sx - .5), Math.abs(sy - .5)); 
+    this.shaft.u.k.value = front * Math.max(0, 1 - Math.max(0, off - .45) / .5) * (o.shafts ?? .05); this.shaft.u.sun.value.set(sx, sy); this.shaft.u.t.value = D[0].texture; this.shaft.u.d.value = this.main.depthTexture; this.shaft.render(r, this.shR);
+    f.t.value = this.mid.texture; f.bl.value = P[0].texture; f.sh.value = this.shR.texture; f.ex.value = o.exposure; f.time.value = (performance.now() / 1000) % 10; f.res.value.set(this.w, this.h); for (const k of ['bloom', 'vig', 'ca', 'frost', 'fade', 'bars', 'sat']) if (o[k] !== undefined) f[k].value = o[k];
+    this.final.render(r, out); r.setRenderTarget(null);
+  }
+}

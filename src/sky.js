@@ -3,10 +3,10 @@ import * as THREE from 'three';
 import { U, NOISE } from './shared.js';
 
 export const TIMES = {
-  dawn:   { name: 'First light', el: 9, az: -62, haze: 7e-5, valley: 1, cirrus: .75, exposure: 1.0, sun: 1, wind: 2.5, temp: -14 },
-  noon:   { name: 'Bluebird', el: 33, az: -38, haze: 3.2e-5, valley: .55, cirrus: .35, exposure: .62, sun: 1, wind: 2, temp: -6 },
-  golden: { name: 'Golden hour', el: 11.5, az: 64, haze: 8e-5, valley: 1, cirrus: .9, exposure: .95, sun: 1, wind: 3, temp: -9 },
-  storm:  { name: 'Whiteout', el: 24, az: 30, haze: 9e-5, valley: 1, cirrus: 1, exposure: .95, sun: .10, storm: 1, wind: 13, temp: -17 },
+  dawn:   { name: 'First light', el: 9, az: -62, haze: 7e-5, valley: 1, cirrus: .75, exposure: 0.56, sun: 1, wind: 2.5, temp: -14 },
+  noon:   { name: 'Bluebird', el: 33, az: -38, haze: 3.2e-5, valley: .55, cirrus: .35, exposure: 0.4, sun: 1, wind: 2, temp: -6 },
+  golden: { name: 'Golden hour', el: 11.5, az: 64, haze: 8e-5, valley: 1, cirrus: .9, exposure: 0.54, sun: 1, wind: 3, temp: -9 },
+  storm:  { name: 'Whiteout', el: 24, az: 30, haze: 9e-5, valley: 1, cirrus: 1, exposure: 0.8, sun: .10, storm: 1, wind: 13, temp: -17 },
 };
 const R = THREE.MathUtils.degToRad;
 
@@ -62,7 +62,7 @@ export class Sky {
     U.uSunCol.value.set(...T).multiplyScalar(19 * t.sun);
     U.uHaze.value.set(t.haze, 1700, 1400, st * 3.4e-3); U.uValley.value.set(7e-3 * t.valley, 1480, 60, st ? .9 : 1.12);
     this.cc.update(this.r, this.s); U.uSkyCube.value = this.rt.texture;
-    if (this.env) this.env.dispose(); this.env = this.pm.fromCubemap(this.rt.texture); this.scene.environment = this.env.texture; this.scene.environmentIntensity = st ? 1.05 : .92;
+    if (this.env) this.env.dispose(); this.env = this.pm.fromCubemap(this.rt.texture); this.scene.environment = this.env.texture; this.scene.environmentIntensity = st ? 1.05 : .80;
     return t;
   }
 }
