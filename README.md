@@ -1,6 +1,6 @@
 # VERGLAS
 
-A cinematic downhill skiing game that runs in the browser (three.js, WebGL 2). Four kilometres of mountain, three lines, three events, and skis that are simulated rather than animated. Plays on keyboard, controller or touch.
+A cinematic downhill skiing game that runs in the browser (three.js, WebGL 2). Four kilometres of mountain, three lines, three events, and skis that are simulated rather than animated. Plays on keyboard and mouse, controller or touch.
 
 ## Play
 
@@ -18,20 +18,21 @@ A current Chrome, Edge, Firefox or Safari with hardware acceleration is needed. 
 
 ## Controls
 
-| Action | Keyboard | Xbox | PlayStation |
-| --- | --- | --- | --- |
-| Lean into a turn | A / D or ← / → | Left stick | Left stick |
-| Tuck, or push off with the poles when slow | W or ↑ | RT | R2 |
-| Snowplough when slow, hockey stop when fast | S or ↓ | LT | L2 |
-| Load the legs, release to jump | Space | A | ✕ |
-| Spin and flip | Hold Space and lean, release at the lip | Hold A and move the stick | Hold ✕ and move the stick |
-| Grabs | Q / E / F | X / B / Y | □ / ○ / △ |
-| Change camera | C | View | Create |
-| Look back | V | LB | L1 |
-| Pause | Esc | Menu | Options |
-| Restart | R | From the pause menu | From the pause menu |
+| Action | Keyboard | Mouse | Xbox | PlayStation |
+| --- | --- | --- | --- | --- |
+| Lean into a turn | A / D or ← / → | Move left or right | Left stick | Left stick |
+| Tuck, or push off with the poles when slow | W or ↑ | | RT | R2 |
+| Snowplough when slow, hockey stop when fast | S or ↓ | | LT | L2 |
+| Load the legs, release to jump | Space | Left button | A | ✕ |
+| Spin and flip: load, lean, release at the lip | A / D and W / S | Move while holding the left button | Left stick | Left stick |
+| Grabs | Q / E / F | | X / B / Y | □ / ○ / △ |
+| Look around | J / L | Hold the right button | Right stick | Right stick |
+| Look back | V | | LB | L1 |
+| Change camera | C | Middle button | View | Create |
+| Pause | Esc | | Menu | Options |
+| Restart | R | | From the pause menu | From the pause menu |
 
-Phones get an on-screen stick and buttons. The mouse works in the menus.
+The mouse takes over steering as soon as it is moved, and A or D takes it back. The lean stays where the mouse leaves it, shown by the marker at the bottom of the screen. Mouse speed is in Settings, where mouse steering can also be turned off. Phones get an on-screen stick and buttons.
 
 ## Events
 

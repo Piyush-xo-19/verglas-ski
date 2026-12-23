@@ -40,7 +40,7 @@ export class Game {
   }
   // ---- per frame
   frame(dt) {
-    dt = Math.min(dt, .1); this.t += dt; const I = this.input, i = I.poll(dt), s = this.sk; U.uTime.value += dt; let step = 0, inp = this.zero, idle = 0; const st = this.state; this.fade = damp(this.fade, this.fadeTo, 5, dt); if (I.take('mute')) this.audio.mute(!this.audio.muted);
+    dt = Math.min(dt, .1); this.t += dt; const I = this.input; I.play(this.state === 'run' || this.state === 'count'); const i = I.poll(dt), s = this.sk; U.uTime.value += dt; let step = 0, inp = this.zero, idle = 0; const st = this.state; this.fade = damp(this.fade, this.fadeTo, 5, dt); if (I.take('mute')) this.audio.mute(!this.audio.muted);
     if (st === 'menu') { idle = 1; this.ui.nav(I); }
     else if (st === 'pause') { this.ui.nav(I); if (I.take('pause')) this.resume(); return this.draw(0); }
     else if (st === 'count') { idle = clamp(this.count / 2, .2, 1); this.count -= dt; const k = Math.ceil(this.count); if (k < this.lastBeep && k <= 3) { this.lastBeep = k; this.audio.beep(k <= 0); this.ui.count(k > 0 ? k : 'Go'); if (k <= 0) { this.state = 'run'; I.rumble(.3, .6, 160); this.kick = 1; } } if (I.take('pause')) this.pause(); }
