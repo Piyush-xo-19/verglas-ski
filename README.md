@@ -4,6 +4,8 @@ A cinematic downhill skiing game that runs in the browser (three.js, WebGL 2). F
 
 ## Play
 
+**Online:** https://verglas-ski.vercel.app. Every push to `main` deploys there.
+
 **From disk:** download `verglas-offline.html` and double-click it. Everything is inside that one file and it needs no internet connection.
 
 **From source:** the source version has to be served, because browsers block game files opened from disk.
