@@ -9,7 +9,7 @@ export class Input {
     this.keys = new Set(); this.s = { steer: 0, pitch: 0, tuck: 0, brake: 0, jump: false, grab: null, push: 0, lookX: 0, lookY: 0, back: false }; this.press = {}; this.prev = []; this.device = 'keyboard'; this.kx = 0; this.touch = null; this.nav = 0; this.rumbleOn = true; this.padBlocked = false;
     addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; if (['Space', 'Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault(); if (!e.repeat) { this.keys.add(e.code); this.hit(e.code); } if (!this.m.on || STEER.includes(e.code)) this.set('keyboard'); }); addEventListener('keyup', e => { if (e.code === 'Space' && e.target.tagName !== 'INPUT') e.preventDefault(); this.keys.delete(e.code); }); addEventListener('blur', () => { this.keys.clear(); this.m.b = 0; });
     // mouse: move to lean, left button loads the jump, right button looks round, middle button changes camera
-    this.m = { on: false, x: 0, y: 0, s: 0, lx: 0, ly: 0, b: 0, moved: 0, held: false }; this.live = false; this.mouseOn = true; this.sens = 1; this.tT = -1e9; this.lostAt = -1e9;
+    this.m = { on: false, x: 0, y: 0, s: 0, lx: 0, ly: 0, b: 0, moved: 0, held: false }; this.live = false; this.mouseOn = true; this.sens = 1; this.tT = -1e9; this.lostAt = -1e9; this.askAt = -1e9;
     addEventListener('touchstart', () => { this.tT = performance.now(); }, { passive: true, capture: true }); addEventListener('mousemove', e => this.mouse(e)); addEventListener('mouseup', e => { this.m.b &= ~(e.button === 0 ? 1 : e.button === 2 ? 2 : 0); }); addEventListener('contextmenu', e => { if (this.live) e.preventDefault(); });
     addEventListener('mousedown', e => { if (!this.mouseReady()) return; e.preventDefault(); this.grab(); const m = this.m; if (e.button === 0) { m.b |= 1; this.press.ok = 1; } else if (e.button === 2) { m.b |= 2; m.lx = m.ly = 0; } else if (e.button === 1) this.press.cam = 1; });
     document.addEventListener('pointerlockchange', () => { const was = this.locked; this.locked = !!document.pointerLockElement; this.lockAt = performance.now(); if (was && !this.locked && this.live) { this.lostAt = performance.now(); this.press.pause = 0; this.onlost?.(); } });
@@ -18,14 +18,14 @@ export class Input {
   set(d, gp) { if (gp) this.kind = /xbox|xinput|045e/i.test(gp.id) ? 'xb' : /054c|playstation|dualshock|dualsense|wireless controller/i.test(gp.id) ? 'ps' : /057e|nintendo|switch|pro controller/i.test(gp.id) ? 'nin' : 'xb'; if (this.device !== d) { this.device = d; this.ondevice?.(d); } }
   mouseReady() { return this.live && this.mouseOn && performance.now() - this.tT > 1500; }
   /** locks the cursor to the game; only works from a click, and play carries on with the free cursor if the browser says no */
-  grab() { if (!this.mouseReady() || this.locked) return; try { document.querySelector('#c').requestPointerLock?.()?.catch?.(() => {}); } catch { /* free cursor */ } }
+  grab() { if (!this.mouseReady() || this.locked) return; this.askAt = performance.now(); try { document.querySelector('#c').requestPointerLock?.()?.catch?.(() => { this.askAt = -1e9; }); } catch { this.askAt = -1e9; /* free cursor */ } }
   play(v) { if (v === this.live) return; this.live = v; const m = this.m; m.b = 0; m.x = m.y = m.s = 0; if (!v && this.locked) try { document.exitPointerLock(); } catch { /* already free */ } }
   mouse(e) {
-    const m = this.m; if (!this.mouseReady()) return; const dx = clamp(e.movementX || 0, -160, 160), dy = clamp(e.movementY || 0, -160, 160); if (!this.locked) m.b &= e.buttons; else if (e.timeStamp - this.lockAt < 120) return;   // some browsers report one big jump as the cursor locks
-   
+    const m = this.m; if (!this.mouseReady()) return; const dx = clamp(e.movementX || 0, -160, 160), dy = clamp(e.movementY || 0, -160, 160); if (!this.locked) { m.b &= e.buttons; if (performance.now() - this.askAt < 400) return; } else if (e.timeStamp - this.lockAt < 120) return;   // some browsers report a big jump just before or after the cursor locks
     if (m.b & 2) { m.lx = clamp(m.lx + dx / 380, -1.43, 1.43); m.ly = clamp(m.ly + dy / 260, -.8, 1); return; }
     if (!m.on) { m.moved += Math.abs(dx); if (m.moved < 30) return; m.on = true; m.x = m.y = m.s = 0; this.set('mouse'); }   // a nudged desk is not a turn
-    m.x = this.locked ? clamp(m.x + dx * this.sens / 300, -1, 1) : clamp((e.clientX / innerWidth - .5) * this.sens / .30, -1, 1); if (m.held) m.y = clamp(m.y - dy * this.sens / 230, -1, 1);
+    // the lean follows how far the mouse moves, never where the cursor happens to be: the start button sits at the left of the screen. A free cursor stopped by the edge of the window leans all the way
+    m.x = clamp(m.x + dx * this.sens / 300, -1, 1); if (!this.locked && (e.clientX < 2 || e.clientX > innerWidth - 3)) m.x = e.clientX < 2 ? -1 : 1; if (m.held) m.y = clamp(m.y - dy * this.sens / 230, -1, 1);
   }
   hit(k) { const M = { Enter: 'ok', Space: 'ok', Escape: 'pause', KeyP: 'pause', KeyC: 'cam', KeyR: 'restart', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', Backspace: 'backm', KeyM: 'mute', KeyH: 'hud' }[k]; if (M && !(M === 'pause' && performance.now() - this.lostAt < 350)) this.press[M] = 1; }
   take(k) { const v = this.press[k]; this.press[k] = 0; return !!v; }
