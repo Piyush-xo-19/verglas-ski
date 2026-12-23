@@ -9,7 +9,13 @@ SRC, OUT = sys.argv[-2:]; os.makedirs(OUT, exist_ok=True)
 bpy.ops.wm.open_mainfile(filepath=SRC); C = bpy.context; sc = C.scene; O = bpy.data.objects
 for o in list(O):
     if o.name.startswith('_') or o.name == 'Human': bpy.data.objects.remove(o)
-info = json.loads(sc['info']); rig = O['Rig']
+info = json.loads(sc['info']); rig = O['Rig']; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from ski import graphic
+from fit import iron, tuck_in
+iron(O['Jacket'], lambda p: (np.abs(p[:, 0]) > .15) & (np.abs(p[:, 0]) < .27) & (p[:, 2] < 1.06) & (p[:, 1] > -.17))   # a pleat beside the hip
+iron(O['Jacket'], lambda p: p[:, 2] > 1., keep=.012, steps=120, back=.62)   # crumples in the elbows and under the arms
+iron(O['Pants'], lambda p: (np.abs(p[:, 0]) < .05) & (p[:, 2] > .74) & (p[:, 2] < .96), keep=0, steps=200, back=.62)   # between the legs
+iron(O['Pants'], lambda p: p[:, 2] < .6, keep=.012, steps=120, back=.62)   # knees and cuffs
 sc.render.engine = 'CYCLES'; sc.cycles.device = 'CPU'
 def act(o):
     for x in O: x.select_set(False)
@@ -78,7 +84,7 @@ def garment(o, size, paint):
     wear = fbm(P_, 60, 3, 3); col = col * (1 + .07 * wear + .05 * fbm(P_, 9, 3, 8))[..., None]
     col = col * (1 - .25 * np.clip(1 - ao * 1.15, 0, 1))[..., None]
     save(o.name + '_c', srgb(col), 88); save(o.name + '_n', nmap(h, P_, ok), 90)
-    save(o.name + '_o', np.stack([np.clip(ao * 1.12, 0, 1), np.clip(ro + .06 * wear, .2, 1), 0 * ao], -1), 85)
+    save(o.name + '_o', np.stack([np.clip(ao * 1.12 + .24 * np.clip(1 - ao, 0, 1) ** 4, 0, 1), np.clip(ro + .06 * wear, .2, 1), 0 * ao], -1), 85)   # never quite black: cloth moves, and what a hem hides here is open in the next pose
     setmat(o, material(o.name, o.name + '_c', o.name + '_n', o.name + '_o'))
 RUST, INK, CREAM, COAL = lin('b8431a'), lin('20272d'), lin('d9cfbb'), lin('17191b')
 def pjacket(p):
@@ -150,15 +156,8 @@ save('Head_c', srgb(skin * (.72 + .28 * np.clip(ao * 1.1, 0, 1))[..., None]), 92
 save('Head_o', np.stack([np.clip(ao * 1.1, 0, 1), np.clip(.50 - .12 * g(nose, (.03, .04, .05)) - .12 * lip + .10 * fbm(p, 200, 2, 30) + .18 * bd, .25, 1), 0 * ao], -1), 85)
 setmat(head, material('Head', 'Head_c', 'Head_n', 'Head_o'))
 
-# ============ ski topsheet
-W_, H_ = 512, 2048; im = Image.new('RGB', (W_, H_), (24, 27, 30)); dr = ImageDraw.Draw(im)
-for i in range(H_): 
-    t = i / H_; dr.line([(0, i), (W_, i)], fill=tuple(int(a + (b - a) * t) for a, b in zip((186, 70, 28), (150, 48, 20)))) if t < .22 or t > .9 else None
-for k in range(5): dr.polygon([(0, 440 + k * 26), (W_, 330 + k * 26), (W_, 342 + k * 26), (0, 452 + k * 26)], fill=(217, 207, 187) if k % 2 == 0 else (186, 70, 28))
-fnt = ImageFont.load_default(size=150); tx = Image.new('L', (900, 200), 0); ImageDraw.Draw(tx).text((20, 10), 'VERGLAS', font=fnt, fill=255); bb = tx.getbbox(); tx = tx.crop(bb).rotate(90, expand=True)
-im.paste((232, 226, 212), (W_ // 2 - tx.width // 2, 560), tx); im.paste((232, 226, 212), (W_ // 2 - tx.width // 2, 1290), tx)
-a = np.asarray(im).astype('f'); a *= 1 + .06 * rng.normal(size=(H_, W_, 1)) * .5; sc_ = np.zeros((H_, W_)); 
-Image.fromarray(np.clip(a, 0, 255).astype('u1')).save(f'{OUT}/Ski_c.jpg', quality=88)
+# ============ print of the skis
+graphic(f'{OUT}/Ski_c.jpg')
 
 # ============ hard goods: vertex colour = tint * ambient occlusion
 T_ = dict(Helmet=('1b1d1f', 'Matte'), HelmetLiner=('0b0b0c', 'Fabric'), GoggleFrame=('101112', 'Matte'), Strap=('b8431a', 'Fabric'), Lens=('ffffff', 'Lens'), Gaiter=('262d33', 'Fabric'), Beard=('3a2417', 'Hair'))
@@ -176,6 +175,7 @@ for n, (tint, mt) in T_.items():
     if mt not in ('Hair', 'Lens', 'Ski'):
         setmat(o, attr_mat('restpos')); act(o); sc.cycles.samples = 48; bpy.ops.object.bake(type='AO', target='VERTEX_COLORS'); ca.data.foreach_get('color', k.ravel()); b = np.empty(N * 4, 'f'); ca.data.foreach_get('color', b); k = b.reshape(-1, 4)
     a_ = np.clip(k[:, :1] * 1.15, .12, 1); t = lin(tint)[None, :3] * a_
+    if 'tint' in o.data.attributes: q = np.empty(N * 4, 'f'); o.data.attributes['tint'].data.foreach_get('color', q); t = q.reshape(-1, 4)[:, :3] * a_; o.data.attributes.remove(o.data.attributes['tint']); ca = o.data.color_attributes['Col']
     if n == 'Beard': f = np.repeat(rng.uniform(.55, 1.7, N // 5 + 1), 5)[:N, None]; t = t * f; grey = np.repeat(rng.random(N // 5 + 1) < .06, 5)[:N]; t[grey] = lin('8a7a6c')
     out = np.concatenate([t, np.ones((N, 1))], 1).astype('f'); ca.data.foreach_set('color', out.ravel()); setmat(o, MB[mt])
 for n in stat: O[n].location = (0, 0, 0)
@@ -212,6 +212,7 @@ def merge(o):
         if not t: t = [('spine_03', 1)]; s_ = 1
         for n, q in t: (o.vertex_groups[n] if n in o.vertex_groups else o.vertex_groups.new(name=n)).add([i], q / s_, 'REPLACE')
 for n in ('Jacket', 'Pants', 'Head'): merge(O[n])
+tuck_in(O['Pants'], O['Jacket'])
 for n in ('Helmet', 'HelmetLiner', 'GoggleFrame', 'Strap', 'Lens', 'Beard'): rigid(O[n], lambda c: {'head': 1})
 nk, hd = rb['neck_01'].head_local - off, rb['head'].head_local - off
 def gw(c): t = (c - nk).dot(hd - nk) / (hd - nk).length_squared; a = max(0, min(1, (t + .1) / .35)); b = max(0, min(1, (t - .55) / .5)); return {'spine_03': 1 - a, 'neck_01': a * (1 - b), 'head': a * b}

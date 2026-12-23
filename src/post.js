@@ -28,7 +28,7 @@ class Motion {
     for (const g of [rig.ski.l, rig.ski.r, rig.pole.l, rig.pole.r]) for (const o of g.children) add(o, new THREE.Mesh(o.geometry, mat({ thin: { value: o.userData.thin || 0 } })), [g]);
   }
   render(r, rt, cr, pr, cc, pc, jx, jy) {
-    this.cr.value.copy(cr); this.pr.value.copy(pr); this.cc.value.copy(cc); this.pc.value.copy(pc); this.jt.value.set(jx, jy); for (const l of this.L) { l.m.visible = l.o.visible && l.up.every(q => q.visible); l.m.matrixWorld.copy(l.o.matrixWorld); if (!l.on) l.m.material.uniforms.pm.value.copy(l.o.matrixWorld); l.on = l.m.visible; }
+    this.cr.value.copy(cr); this.pr.value.copy(pr); this.cc.value.copy(cc); this.pc.value.copy(pc); this.jt.value.set(jx, jy); for (const l of this.L) { l.m.visible = l.o.visible && l.up.every(q => q.visible); l.m.matrixWorld.copy(l.o.matrixWorld); l.m.geometry = l.o.geometry; if (!l.on) l.m.material.uniforms.pm.value.copy(l.o.matrixWorld); l.on = l.m.visible; }
     const c = r.getClearColor(this._c ||= new THREE.Color()).getHex(), a = r.getClearAlpha(), n = r.shadowMap.autoUpdate; r.shadowMap.autoUpdate = false; r.setClearColor(0xffffff, 1); r.setRenderTarget(rt); r.clear(); r.render(this.s, this.cam ||= new THREE.Camera()); r.setClearColor(c, a); r.shadowMap.autoUpdate = n; this.keep();
   }
   /** what was drawn now is the past of the next frame */

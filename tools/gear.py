@@ -506,34 +506,9 @@ for sd in 'lr':
     setc(pants, c)
 smooth(pants, 2, .3, (coords(pants)[:, 2] < .40).astype('f'))
 
-# ---------- skis (own origin: under boot centre, forward -Y) and poles (origin: grip, shaft towards -Z)
-def ski():
-    bm = bmesh.new(); L0, L1 = -.96, .80; N = 90; rows = []
-    for i in range(N + 1):
-        t = i / N; y = L0 + (L1 - L0) * t      # -.96 = tip
-        tt = (y + .80) / 1.42                  # 0 at widest shovel, 1 at widest tail
-        if tt < 0: w = .060 * math.sqrt(max(0, 1 - (tt / (-.16 / 1.42)) ** 2.6))
-        elif tt > 1: w = .0525 * max(0, 1 - ((tt - 1) / (.18 / 1.42)) ** 5) ** .5
-        else: w = .039 + (.060 * (1 - tt) + .0525 * tt - .039) * (2 * tt - 1 if tt > .5 else 1 - 2 * tt) ** 2 
-        w = max(w, .003)
-        z = 0
-        if y < -.66: z = ((-.66 - y) / .30) ** 2.1 * .085
-        if y > .66: z = ((y - .66) / .14) ** 2 * .012
-        th = .0055 + .012 * math.exp(-(y / .42) ** 2) 
-        rows.append([bm.verts.new((x * w, y, z + h)) for x, h in ((-1, 0), (-1, .002), (-.985, th * .62), (-.90, th), (-.4, th + .0008), (.4, th + .0008), (.90, th), (.985, th * .62), (1, .002), (1, 0))])
-    for a, b in zip(rows, rows[1:]):
-        for k in range(10): bm.faces.new((a[k], b[k], b[(k + 1) % 10], a[(k + 1) % 10]))
-    bm.faces.new(rows[0]); bm.faces.new(rows[-1]); bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    uv = bm.loops.layers.uv.new('UV')
-    for f in bm.faces:
-        for l in f.loops: l[uv].uv = (l.vert.co.x / .13 + .5, (l.vert.co.y + .96) / 1.76)
-    o = frombm('Ski', bm)
-    for p in o.data.polygons: p.use_smooth = True
-    L2 = soles['l'][3] - soles['l'][2]; t0, h0 = -L2 / 2, L2 / 2
-    b = [box('b', (0, t0 + .03, .028), (.062, .11, .028)), box('b', (0, t0 - .032, .046), (.060, .070, .046), bev=.010), box('b', (0, t0 - .010, .066), (.052, .045, .022), bev=.006),
-         box('b', (0, h0 - .03, .028), (.060, .12, .028)), box('b', (0, h0 + .045, .046), (.056, .085, .052), bev=.012), box('b', (0, h0 + .02, .080), (.046, .055, .024), bev=.007), box('b', (0, h0 + .098, .070), (.030, .060, .010), Matrix.Rotation(.45, 3, 'X'), .004),
-         box('b', (0, h0 - .105, .030), (.098, .032, .006)), box('b', (.052, h0 - .085, .024), (.006, .075, .014)), box('b', (-.052, h0 - .085, .024), (.006, .075, .014))]
-    return o, join('Binding', b)
+# ---------- skis (own origin: under boot centre, forward -Y), see ski.py, and poles (origin: grip, shaft towards -Z)
+import os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from ski import ski
 skio, bind = ski()
 def lathe(name, prof, N=14):
     bm = bmesh.new(); rows = [[bm.verts.new((r_ * math.cos(a), r_ * math.sin(a) * ey, z)) for a in [i / N * 2 * math.pi for i in range(N)]] for z, r_, ey in prof]

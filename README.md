@@ -86,6 +86,9 @@ The one helping hand is *Landing assist*, which gently lines the skis up with th
 | `server/rooms.js`, `api/ws.js` | The co-op server: rooms and message passing over WebSocket, run as a Vercel Function |
 | `assets/` | Packed skier, trees, terrain and textures |
 | `tools/` | Blender and numpy scripts that generate everything in `assets/` |
+| `tools/ski.py` | The skis: shape, binding and print |
+| `tools/fit.py` | Last touches to the clothes: no cloth running through itself, trousers stay under the jacket |
+| `tools/pack.mjs` | Packs the skier and adds coarser versions of him for the distance |
 | `tools/serve.mjs` | Serves the game and the co-op server locally |
 | `tools/single.mjs` | Builds `verglas-offline.html` (needs esbuild) |
 | `tools/web.mjs` | Copies the game for hosts that will not serve `.bin` or `.glb` files |
