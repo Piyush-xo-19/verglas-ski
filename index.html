@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>VERGLAS</title>
+<meta name="claude:search" content="Verglas: a cinematic downhill skiing game in the browser with real ski physics, controller support, free ride, downhill and giant slalom.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0d1318">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+</head>
+<body>
+<canvas id="c" aria-label="Verglas game view"></canvas>
+<div id="hud" hidden>
+  <div id="clock"><span id="tl"></span><b id="time"></b></div>
+  <div id="split" role="status"></div>
+  <ol id="feed" aria-live="polite"></ol>
+  <div id="tele"><p><span id="slope"></span><span id="alt"></span></p><div id="sp"><b>0</b><small>km/h</small></div></div>
+  <div id="prog" aria-hidden="true"><i></i></div>
+  <div id="bal" aria-hidden="true"><i></i></div>
+  <div id="tip"></div>
+</div>
+<div id="msg" role="status"><b></b><span></span></div>
+<div id="rep" hidden><div class="hints"></div><div class="tch"><button type="button" data-r="cam">Camera</button><button type="button" data-r="backm">Leave</button></div><div class="bar"><i></i></div></div>
+<main id="ui"></main>
+<div id="touch" hidden><div id="zone"></div><div id="stick"><i></i></div><button type="button" data-t="pause" class="sm">Pause</button><button type="button" data-t="cam" class="sm c2">Camera</button><div class="pads"><button type="button" data-t="grab">Grab</button><button type="button" data-t="brake">Brake</button><button type="button" data-t="tuck">Tuck</button><button type="button" data-t="jump">Jump</button></div></div>
+<div id="load"><div><h1 class="logo">VERGLAS</h1><div class="bar"><i></i></div><p class="st" role="status">Fetching the mountain</p></div></div>
+<noscript>Verglas needs JavaScript.</noscript>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
