@@ -116,7 +116,7 @@ export class World {
         vec2 uv = playUV(vW.xz), p = vW.xz; float d = length(vRel); sh_ = texture2D(uShade, uv); mk_ = texture2D(uMask, uv); tr_ = trail(p, tg_);
         nW_ = normalize(vec3(sh_.x, sqrt(max(.02, 1. - dot(sh_.xy, sh_.xy))), sh_.y)); float gr = smoothstep(.35, .75, mk_.r), near = 1. - smoothstep(6., 45., d), mid = 1. - smoothstep(60., 420., d);
         vec4 n1 = texture2D(uNoise, p * vec2(.90, .55)), n2 = texture2D(uNoise, p * .173 + .3), n3 = texture2D(uNoise, p * mat2(.8, .6, -.6, .8) * vec2(.052, .021)), n4 = texture2D(uNoise, p * .0093);
-        vec2 s = ((n1.rg - .5) * .50 * near + (n2.rg - .5) * .55 * mid) * mix(1., .30, gr) + (n3.rg - .5) * .75 * (1. - gr) * mid + (n4.rg - .5) * .34 * (1. - gr);
+        vec2 s = ((n1.rg - .5) * .50 * near + (n2.rg - .5) * .55 * mid) * mix(1., .30, gr) + (n3.rg - .5) * .75 * (1. - gr) * mid + (n4.rg - .5) * mix(.34, .16, gr) + (n3.rg - .5) * .16 * gr * mid;
         // groomer corduroy: ridges down the fall line, with the seams between machine passes
         float px = max(fwidth(p.x), fwidth(p.y)), cu = p.x + .35 * sin(p.y * .021); float cf = gr * (1. - smoothstep(.007, .026, px)); s.x += .42 * cos(cu * 6.2832 / .055) * cf * (.65 + .35 * n2.b); 
         float pass = abs(fract(cu / 5.2) - .5) * 5.2; s.x += gr * .10 * exp(-pow((pass - 2.45) / .09, 2.)) * mid; float worn = smoothstep(.55, .75, n2.a * .6 + n3.a * .4) * gr; s *= 1. - .35 * worn;
@@ -160,7 +160,7 @@ export class World {
     const m = enhance(new THREE.MeshStandardMaterial({ roughness: .85 }), { key: 'far', noBaked: true, vertPars: 'varying vec3 vW;', vertEnd: 'vW = position;',
       fragPars: `varying vec3 vW; uniform sampler2D uFarN; ${ROCK} vec4 f_; vec3 nW_; float rk_;`,
       fragColor: `{ if (abs(vW.x) < 1016. && vW.z > 6. && vW.z < 4088.) discard; vec2 uv = ((vW.xz - vec2(0., 2048.)) / 64. + ${n / 2}.5) / ${n}.; f_ = texture2D(uFarN, uv); vec4 a = texture2D(uNoise, vW.xz * .0011), b = texture2D(uNoise, vW.xz * .0052), c = texture2D(uNoise, vW.xz * .021);
-        vec2 s = (a.rg - .5) * .85 + (b.rg - .5) * .75 + (c.rg - .5) * .5; vec3 n0 = normalize(vec3(f_.x, sqrt(max(.02, 1. - dot(f_.xy, f_.xy))), f_.y)); float st = 1. - n0.y; nW_ = normalize(n0 + vec3(-s.x, 0., -s.y) * (.18 + 1.2 * st)); float rh; vec3 rc = rockCol(vW * .22, nW_, rh);
+        vec2 s = (a.rg - .5) * .9 + (b.rg - .5) * .38 + (c.rg - .5) * .20; vec3 n0 = normalize(vec3(f_.x, sqrt(max(.02, 1. - dot(f_.xy, f_.xy))), f_.y)); float st = 1. - n0.y; nW_ = normalize(n0 + vec3(-s.x, 0., -s.y) * (.18 + 1.2 * st)); float rh; vec3 rc = rockCol(vW * .22, nW_, rh);
         // snow lies in gullies: noise stretched down the fall line, not blotches
         vec2 tw = pow(abs(n0.xz) + .02, vec2(3.)); tw /= tw.x + tw.y; vec4 g1 = texture2D(uNoise, vec2(vW.z * .0031 + a.r * .25, vW.y * .00062)) * tw.x + texture2D(uNoise, vec2(vW.x * .0031 + a.g * .25, vW.y * .00062)) * tw.y; float g2 = texture2D(uNoise, vec2(vW.z * .0127 + b.r * .2, vW.y * .0034)).b * tw.x + texture2D(uNoise, vec2(vW.x * .0127 + b.g * .2, vW.y * .0034)).b * tw.y;
         rk_ = smoothstep(.0, .13, .735 - n0.y + (g1.b - .5) * .62 + (g2 - .5) * .30 + (a.b - .5) * .16 - .00007 * (vW.y - 2600.)); float tr = smoothstep(2150., 1750., vW.y + (a.b - .5) * 700. + (b.b - .5) * 300.) * smoothstep(.40, .56, texture2D(uNoise, vW.zx * mat2(.8, .6, -.6, .8) * .0019).a * .45 + b.a * .25 + c.a * .3) * smoothstep(.62, .8, n0.y);

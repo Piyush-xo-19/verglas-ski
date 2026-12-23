@@ -4,7 +4,7 @@ import { U, NOISE } from './shared.js';
 
 export const TIMES = {
   dawn:   { name: 'First light', el: 9, az: -62, haze: 7e-5, valley: 1, cirrus: .75, exposure: 0.66, sun: 1, wind: 2.5, temp: -14, tone: [1.10, .97, .92] },
-  noon:   { name: 'Bluebird', el: 33, az: -38, haze: 3.2e-5, valley: .55, cirrus: .35, exposure: 0.4, sun: 1, wind: 2, temp: -6, tone: [1.0, 1.0, .985] },
+  noon:   { name: 'Bluebird', el: 27, az: -52, haze: 3.2e-5, valley: .55, cirrus: .35, exposure: 0.4, sun: 1, wind: 2, temp: -6, tone: [1.0, 1.0, .985] },
   golden: { name: 'Golden hour', el: 11.5, az: 64, haze: 8e-5, valley: 1, cirrus: .9, exposure: 0.66, sun: 1, wind: 3, temp: -9, tone: [1.10, .985, .86] },
   storm:  { name: 'Whiteout', el: 24, az: 30, haze: 9e-5, valley: 1, cirrus: 1, exposure: 0.8, sun: .10, storm: 1, wind: 13, temp: -17, tone: [.95, 1, 1.05] },
 };

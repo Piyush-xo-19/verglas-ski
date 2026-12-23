@@ -70,7 +70,7 @@ export class Skier {
     this.mode = 'air'; this.airTime = 0; this.spin = this.flip = 0; this.grabT = 0; this.grabName = null; this.basis(); const up = this.t1.copy(this.n).addScaledVector(this.lf, -Math.sin(this.phi) * .35).normalize(), z = this.t2.copy(this.fw).addScaledVector(up, -this.fw.dot(up)).normalize(), x = this.t3.crossVectors(up, z);
     this.q.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, up, z)); const k = this.pop || this.load > .1 ? Math.max(this.popK || 0, this.load) : 0, st = this.pop ? this.popSteer : i.steer, pt = this.pop ? this.popPitch : i.pitch;
     // whatever rotation the body carries off the lip is all it gets: L is conserved from here on
-    const wy = Math.abs(st) > .3 ? -Math.sign(st) * (Math.abs(st) - .15) * lerp(1.1, 5.4, k) : 0, wx = Math.abs(pt) > .45 ? Math.sign(pt) * (Math.abs(pt) - .2) * lerp(0, 5.0, k) : 0; const I = this.inertia(0); this.w0 = [wx, wy]; this.L.set(wx * I.x, wy * I.y + this.yawRate * .25 * I.y, 0).applyQuaternion(this.q);
+    const wy = Math.abs(st) > .3 ? -Math.sign(st) * (Math.abs(st) - .15) * 5.4 * k * smooth(.10, .35, k) : 0, wx = Math.abs(pt) > .45 ? Math.sign(pt) * (Math.abs(pt) - .2) * lerp(0, 5.0, k) : 0; const I = this.inertia(0); this.w0 = [wx, wy]; this.L.set(wx * I.x, wy * I.y + this.yawRate * .25 * I.y, 0).applyQuaternion(this.q);
     this.pop = this.load = this.wind0 = this.wind1 = 0; this.y0 = this.c.y; this.v0 = this.speed; this.emit('takeoff', { k });
   }
   inertia(t) { return this.I ||= V(), this.I.set(lerp(13.5, 6.2, t), lerp(4.4, 2.9, t), lerp(14, 7, t)); }          // kg m2: open -> tucked, skis included
@@ -86,6 +86,7 @@ export class Skier {
     const vn = -v.dot(n); this.tti = vn > .1 ? Math.max(0, hgt - .8) / vn : 9; const tilt = Math.acos(clamp(up.dot(n), -1, 1));
     // spotting the landing: level out to the slope when nearly upright
     if (this.assist && this.tti < .75 && tilt > .01 && tilt < 1.15 && Math.abs(bx) < 3.2) { const ax = this.t3.crossVectors(up, n).normalize(), k = Math.min(tilt, dt * (1.0 + 2.4 * smooth(.75, .15, this.tti)) * this.assist * (spinning ? .6 : 1)); q.premultiply(qi.setFromAxisAngle(ax, k)); }
+    if (this.assist && !spinning && this.tti < .9 && Math.hypot(v.x, v.z) > 3) { const z0 = this.t3.set(0, 0, 1).applyQuaternion(q); let sl = wrap(Math.atan2(z0.x, z0.z) - Math.atan2(v.x, v.z)); if (Math.abs(sl) > Math.PI / 2) sl = wrap(sl + Math.PI); q.premultiply(qi.setFromAxisAngle(this.t3.copy(n), -clamp(sl, -1.5 * dt, 1.5 * dt) * this.assist)); }
     this.leg = damp(this.leg, lerp(.84, .60, this.tk) + .10 * smooth(.35, .05, this.tti) * (1 - this.tk), 9, dt); const z = this.t3.set(0, 0, 1).applyQuaternion(q); this.yaw = Math.atan2(z.x, z.z); this.phi = damp(this.phi, 0, 3, dt); this.phiV = 0;
     const fx = c.x - up.x * this.leg, fy = c.y - up.y * this.leg, fz = c.z - up.z * this.leg, fd = (fy - this.w.height(fx, fz)) * n.y;
     if (fd <= .02 || hgt < .42) this.land(i, vn, tilt, hgt);
