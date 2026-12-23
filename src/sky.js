@@ -3,10 +3,10 @@ import * as THREE from 'three';
 import { U, NOISE } from './shared.js';
 
 export const TIMES = {
-  dawn:   { name: 'First light', el: 9, az: -62, haze: 7e-5, valley: 1, cirrus: .75, exposure: 0.56, sun: 1, wind: 2.5, temp: -14 },
-  noon:   { name: 'Bluebird', el: 33, az: -38, haze: 3.2e-5, valley: .55, cirrus: .35, exposure: 0.4, sun: 1, wind: 2, temp: -6 },
-  golden: { name: 'Golden hour', el: 11.5, az: 64, haze: 8e-5, valley: 1, cirrus: .9, exposure: 0.54, sun: 1, wind: 3, temp: -9 },
-  storm:  { name: 'Whiteout', el: 24, az: 30, haze: 9e-5, valley: 1, cirrus: 1, exposure: 0.8, sun: .10, storm: 1, wind: 13, temp: -17 },
+  dawn:   { name: 'First light', el: 9, az: -62, haze: 7e-5, valley: 1, cirrus: .75, exposure: 0.66, sun: 1, wind: 2.5, temp: -14, tone: [1.10, .97, .92] },
+  noon:   { name: 'Bluebird', el: 33, az: -38, haze: 3.2e-5, valley: .55, cirrus: .35, exposure: 0.4, sun: 1, wind: 2, temp: -6, tone: [1.0, 1.0, .985] },
+  golden: { name: 'Golden hour', el: 11.5, az: 64, haze: 8e-5, valley: 1, cirrus: .9, exposure: 0.66, sun: 1, wind: 3, temp: -9, tone: [1.10, .985, .86] },
+  storm:  { name: 'Whiteout', el: 24, az: 30, haze: 9e-5, valley: 1, cirrus: 1, exposure: 0.8, sun: .10, storm: 1, wind: 13, temp: -17, tone: [.95, 1, 1.05] },
 };
 const R = THREE.MathUtils.degToRad;
 
@@ -19,7 +19,7 @@ vec3 dens(float h) { return vec3(exp(-h / 8000.), exp(-h / 1200.), max(0., 1. - 
 vec3 od(vec3 o, vec3 d) { float L = hit(o, d, Ra) / 10.; vec3 s = vec3(0); for (int i = 0; i < 10; i++) s += dens(length(o + d * L * (float(i) + .5)) - Re) * L; return s; }
 vec3 ext(vec3 t) { return exp(-(bR * t.x + bM * 1.1 * t.y + bO * t.z)); }
 vec3 sky(vec3 d) {
-  vec3 o = vec3(0, Re + 2600., 0); d.y = max(d.y, -.01); d = normalize(d); float L = hit(o, d, Ra), mu = dot(d, uSunDir); vec3 acc = vec3(0), ms = vec3(0), sR = vec3(0), sM = vec3(0); float p = 0.;
+  vec3 o = vec3(0, Re + 2600., 0); if (d.y < -.01) d = vec3(d.x + 1e-4, -.01 * length(d.xz + 1e-4), d.z); d = normalize(d); float L = hit(o, d, Ra), mu = dot(d, uSunDir); vec3 acc = vec3(0), ms = vec3(0), sR = vec3(0), sM = vec3(0); float p = 0.;
   for (int i = 0; i < 32; i++) { float t1 = L * pow((float(i) + 1.) / 32., 2.), dt = t1 - p; vec3 x = o + d * (p + dt * .5); p = t1; float h = length(x) - Re; vec3 dn = dens(h) * dt; acc += dn; vec3 T = ext(acc + od(x, uSunDir)); sR += T * dn.x; sM += T * dn.y; ms += ext(acc) * dn.x; }
   float g = .78, pr = .0597 * (1. + mu * mu), pm = .1194 * (1. - g * g) * (1. + mu * mu) / ((2. + g * g) * pow(1. + g * g - 2. * g * mu, 1.5));
   vec3 sunT = ext(od(o, uSunDir));
@@ -63,6 +63,8 @@ export class Sky {
     U.uHaze.value.set(t.haze, 1700, 1400, st * 3.4e-3); U.uValley.value.set(7e-3 * t.valley, 1480, 60, st ? .9 : 1.12);
     this.cc.update(this.r, this.s); U.uSkyCube.value = this.rt.texture;
     if (this.env) this.env.dispose(); this.env = this.pm.fromCubemap(this.rt.texture); this.scene.environment = this.env.texture; this.scene.environmentIntensity = st ? 1.05 : .80;
+    // camera white balance: judged on sunlit snow, then leaned towards the mood of the hour
+    const c = U.uSunCol.value, sk = st ? [.50, .55, .62] : [.15, .23, .36], e = [c.x, c.y, c.z].map((v, i) => v * Math.max(.05, U.uSunDir.value.y) * .318 + sk[i]), l = e[0] * .2126 + e[1] * .7152 + e[2] * .0722, w = e.map((v, i) => (t.tone[i] * l / v)), wl = w[0] * .2126 + w[1] * .7152 + w[2] * .0722; this.wb = w.map(v => v / wl);
     return t;
   }
 }

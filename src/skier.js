@@ -14,7 +14,7 @@ export class Skier {
   emit(k, e) { this.on[k]?.(e); }
   reset(x, z, yaw, speed = 0) {
     this.w.normal(x, z, this.n); this.c.set(x, this.w.height(x, z), z).addScaledVector(this.n, .86); this.yaw = yaw; this.v.set(Math.sin(yaw), 0, Math.cos(yaw)); this.v.addScaledVector(this.n, -this.v.dot(this.n)).normalize().multiplyScalar(speed);
-    Object.assign(this, { mode: 'ground', yawRate: 0, phi: 0, phiV: 0, beta: 0, N: MASS * G, side: 0, leg: .86, legT: .86, load: 0, pop: 0, tuck: 0, brake: 0, wedge: 0, sw: 0, swT: 0, air: 0, bal: 1, gf: 1, edge: 0, skid: 0, crashT: 0, still: 0, airTime: 0, spin: 0, flip: 0, grab: 0, grabT: 0, absorb: 0, wind0: 0, wind1: 0, impact: 0, speed, d: .86, plant: 0, dist: 0, top: 0, slopeDeg: 0, turnSide: 1, rough: 0, brush: 0, off: 0, invuln: 1 }); this.L.set(0, 0, 0); this.basis();
+    Object.assign(this, { mode: 'ground', crashed: 0, yawRate: 0, phi: 0, phiV: 0, beta: 0, N: MASS * G, side: 0, leg: .86, legT: .86, load: 0, pop: 0, tuck: 0, brake: 0, wedge: 0, sw: 0, swT: 0, air: 0, bal: 1, gf: 1, edge: 0, skid: 0, crashT: 0, still: 0, airTime: 0, spin: 0, flip: 0, grab: 0, grabT: 0, absorb: 0, wind0: 0, wind1: 0, impact: 0, speed, d: .86, plant: 0, dist: 0, top: 0, slopeDeg: 0, turnSide: 1, rough: 0, brush: 0, pushPh: 0, pushing: 0, hock: 0, tk: 0, popK: 0, popSteer: 0, popPitch: 0, nm: 0, powder: 0, ice: 0, grabName: null, plantSide: 1, tti: 9, agl: 0, off: 0, invuln: 1 }); this.L.set(0, 0, 0); this.basis();
   }
   basis() { const n = this.n; this.fw.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)); this.fw.addScaledVector(n, -this.fw.dot(n)).normalize(); this.lf.crossVectors(n, this.fw); }
   /** i: { steer -1..1 right+, pitch -1..1 (forward+), tuck, brake, jump, grab, push } */
@@ -34,8 +34,8 @@ export class Skier {
     this.absorb = Math.max(0, this.absorb - dt); const ready = i.jump && !this.pop; this.load = ready ? Math.min(1, this.load + dt * 2.6) : this.load;
     if (!i.jump && this.load > .12 && !this.pop) { this.pop = .20; this.popK = this.load; this.popSteer = Math.abs(i.steer) > .3 ? i.steer : this.wind0; this.popPitch = Math.abs(i.pitch) > .4 ? i.pitch : this.wind1; }
     if (i.jump) { this.wind0 = damp(this.wind0, i.steer, 9, dt); this.wind1 = damp(this.wind1, i.pitch, 9, dt); }
-    let tgt = lerp(.86, .62, this.tuck); tgt = lerp(tgt, .74, this.brake); tgt -= .07 * Math.min(1, Math.abs(this.phi)) + .03 * smooth(8, 25, this.speed); if (this.load && !this.pop) tgt = lerp(tgt, .56, this.load); if (this.absorb) tgt = Math.min(tgt, .60);
-    if (this.pop) { this.pop -= dt; tgt = lerp(.88, .985, this.popK); if (this.pop <= 0) { this.pop = 0; this.load = 0; } }
+    let tgt = lerp(.90, .63, this.tuck); tgt = lerp(tgt, .76, this.brake); tgt -= .07 * Math.min(1, Math.abs(this.phi)) + .03 * smooth(8, 25, this.speed); if (this.load && !this.pop) tgt = lerp(tgt, .56, this.load); if (this.absorb) tgt = Math.min(tgt, .60);
+    if (this.pop) { this.pop -= dt; tgt = lerp(.91, .99, this.popK); if (this.pop <= 0) { this.pop = 0; this.load = 0; } }
     this.legT = this.pop ? tgt : damp(this.legT, tgt, this.absorb ? 24 : 9, dt); let F = K * (this.legT + SAG - d) - C * (dd > 0 && this.pop ? .15 : 1) * dd; if (d < LEG_MIN) F += 60000 * (LEG_MIN - d) - 900 * Math.min(0, dd);
     F = d > LEG_MAX ? 0 : clamp(F, 0, 14000); const N = this.N = F; this.leg = d; this.acc.set(0, -G, 0).addScaledVector(n, N / MASS);
 

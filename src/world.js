@@ -108,7 +108,7 @@ export class World {
       vertPars: `attribute vec4 aTile; uniform vec2 uCamP; uniform float uCamH; varying vec3 vW; ${HGLSL} uniform sampler2D uTrailN; uniform vec4 uTrailC;`,
       vertBegin: `vec2 gp = position.xz; float cs = aTile.z; vec2 wp = aTile.xy + gp * cs; float dd = length(vec3(wp - uCamP, uCamH)); float mk = clamp((dd / aTile.w - .72) / .24, 0., 1.);
         gp -= fract(gp * .5) * 2. * mk; wp = aTile.xy + gp * cs; float hy = hAt(wp);
-        if (cs < .3) { vec2 td = abs(wp - uTrailC.xy); float w = 1. - smoothstep(uTrailC.z * .3, uTrailC.z * .4, max(td.x, td.y)); if (w > 0.) { vec4 t = textureLod(uTrailN, wp / uTrailC.z, 0.); hy += (t.g - t.r) * w * (1. - mk * .5); } }
+        if (cs < .3) { vec2 td = abs(wp - uTrailC.xy); float w = 1. - smoothstep(uTrailC.z * .3, uTrailC.z * .4, max(td.x, td.y)); if (w > 0.) { vec4 t = textureLod(uTrailN, wp / uTrailC.z, 0.); hy += (t.g - t.r) * smoothstep(.03, .09, max(t.r, t.g * 2.)) * w * (1. - mk * .5); } }
         if (wp.x <= -1023.9 || wp.x >= 1021.9 || wp.y <= .1 || wp.y >= 4093.9) hy -= 40.;
         vec3 transformed = vec3(wp.x, hy, wp.y); vW = transformed;`,
       fragPars: `varying vec3 vW; uniform sampler2D uMask; uniform float uTime, uSnowfall; ${ROCK} ${TRAIL} ${NOISE} vec4 sh_; vec4 mk_; vec4 tr_; vec2 tg_; float rk_; vec3 nW_; float glint_;`,
@@ -160,9 +160,11 @@ export class World {
     const m = enhance(new THREE.MeshStandardMaterial({ roughness: .85 }), { key: 'far', noBaked: true, vertPars: 'varying vec3 vW;', vertEnd: 'vW = position;',
       fragPars: `varying vec3 vW; uniform sampler2D uFarN; ${ROCK} vec4 f_; vec3 nW_; float rk_;`,
       fragColor: `{ if (abs(vW.x) < 1016. && vW.z > 6. && vW.z < 4088.) discard; vec2 uv = ((vW.xz - vec2(0., 2048.)) / 64. + ${n / 2}.5) / ${n}.; f_ = texture2D(uFarN, uv); vec4 a = texture2D(uNoise, vW.xz * .0011), b = texture2D(uNoise, vW.xz * .0052), c = texture2D(uNoise, vW.xz * .021);
-        vec2 s = (a.rg - .5) * .85 + (b.rg - .5) * .75 + (c.rg - .5) * .5; vec3 n0 = normalize(vec3(f_.x, sqrt(max(.02, 1. - dot(f_.xy, f_.xy))), f_.y)); float st = 1. - n0.y; nW_ = normalize(n0 + vec3(-s.x, 0., -s.y) * (.25 + 1.5 * st)); float rh; vec3 rc = rockCol(vW * .22, nW_, rh);
-        rk_ = smoothstep(.0, .11, .76 - nW_.y + (b.b - .5) * .30 + (c.b - .5) * .22 - .00006 * (vW.y - 2600.)); float tr = smoothstep(2150., 1750., vW.y + (a.b - .5) * 700. + (b.b - .5) * 300.) * smoothstep(.40, .56, texture2D(uNoise, vW.zx * mat2(.8, .6, -.6, .8) * .0019).a * .45 + b.a * .25 + c.a * .3) * smoothstep(.62, .8, n0.y);
-        diffuseColor.rgb = mix(mix(vec3(.90, .925, .95), rc * 1.05, rk_), vec3(.055, .075, .065), tr * .85); }`,
+        vec2 s = (a.rg - .5) * .85 + (b.rg - .5) * .75 + (c.rg - .5) * .5; vec3 n0 = normalize(vec3(f_.x, sqrt(max(.02, 1. - dot(f_.xy, f_.xy))), f_.y)); float st = 1. - n0.y; nW_ = normalize(n0 + vec3(-s.x, 0., -s.y) * (.18 + 1.2 * st)); float rh; vec3 rc = rockCol(vW * .22, nW_, rh);
+        // snow lies in gullies: noise stretched down the fall line, not blotches
+        vec2 tw = pow(abs(n0.xz) + .02, vec2(3.)); tw /= tw.x + tw.y; vec4 g1 = texture2D(uNoise, vec2(vW.z * .0031 + a.r * .25, vW.y * .00062)) * tw.x + texture2D(uNoise, vec2(vW.x * .0031 + a.g * .25, vW.y * .00062)) * tw.y; float g2 = texture2D(uNoise, vec2(vW.z * .0127 + b.r * .2, vW.y * .0034)).b * tw.x + texture2D(uNoise, vec2(vW.x * .0127 + b.g * .2, vW.y * .0034)).b * tw.y;
+        rk_ = smoothstep(.0, .13, .735 - n0.y + (g1.b - .5) * .62 + (g2 - .5) * .30 + (a.b - .5) * .16 - .00007 * (vW.y - 2600.)); float tr = smoothstep(2150., 1750., vW.y + (a.b - .5) * 700. + (b.b - .5) * 300.) * smoothstep(.40, .56, texture2D(uNoise, vW.zx * mat2(.8, .6, -.6, .8) * .0019).a * .45 + b.a * .25 + c.a * .3) * smoothstep(.62, .8, n0.y);
+        diffuseColor.rgb = mix(mix(vec3(.90, .925, .95), rc * mix(.55, .95, g1.a), rk_), vec3(.055, .075, .065), tr * .85); }`,
       fragNormal: 'normal = normalize(mat3(viewMatrix) * nW_);', fragLight: 'reflectedLight.directDiffuse *= f_.z; reflectedLight.directSpecular *= f_.z * .3;' });
     this.far = new THREE.Mesh(g, m); this.far.frustumCulled = false; this.scene.add(this.far);
     // sea of cloud
