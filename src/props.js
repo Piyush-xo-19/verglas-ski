@@ -15,11 +15,15 @@ export class Props {
   }
   mesh(parts, parent = this.s, shadow = true) { const m = new THREE.Mesh(mergeGeometries(parts.map(g => g.index ? g.toNonIndexed() : g)), this.mat); m.castShadow = shadow; m.receiveShadow = true; parent.add(m); return m; }
   sign(tex, w, h, parent, x, y, z, ry = 0) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), enhance(new THREE.MeshStandardMaterial({ map: tex, roughness: .8, side: THREE.DoubleSide }), { key: 'sign' })); m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = true; m.receiveShadow = true; parent.add(m); return m; }
+  /** lettering that reads the right way round from both sides */
+  board(tex, w, h, parent, x, y, z) { const m = this.sign(tex, w, h, parent, x, y, z); m.material.side = THREE.FrontSide; const b = m.clone(); b.rotation.y = Math.PI; b.position.z -= .02; parent.add(b); return [m, b]; }
+  /** the hut is a sun trap: in the menus it lets the light onto the skier */
+  hutShadow(v) { for (const m of this.hut) m.castShadow = v; }
   start() {
     const z = 47.2, y = this.w.height(0, z), g = this.gate0 = new THREE.Group(); g.position.set(0, y - .1, z); this.s.add(g); const p = [];
     for (const s of [-1, 1]) { p.push(box(.16, 3.6, .16, s * 1.9, 1.7, -.9, DARK), box(.16, 3.4, .16, s * 1.9, 1.6, -3.4, DARK), box(.10, .10, 2.7, s * 1.9, 3.3, -2.15, DARK), box(.05, .95, 2.4, s * 1.9, .62, -2.15, 0x23282e), cyl(.045, .045, 1.0, s * .55, .45, 0, STEEL), box(.09, .16, .09, s * .55, .98, 0, ORANGE)); }
-    p.push(box(4.4, .12, 3.4, 0, 3.52, -2.1, 0x2b3138, [-.07, 0, 0]), box(4.5, .26, 3.5, 0, 3.72, -2.1, 0xe8edf2, [-.07, 0, 0]), box(3.8, .10, .10, 0, 3.35, -.9, DARK)); this.mesh(p, g); this.wand = this.mesh([box(.98, .035, .035, .49, 0, 0, ORANGE)], g); this.wand.position.set(-.5, .62, .03);
-    this.sign(banner('VERGLAS', 3.9, .62, '#11161c', '#f2efe8'), 3.9, .62, g, 0, 3.02, -.80);
+    p.push(box(4.4, .12, 3.4, 0, 3.52, -2.1, 0x2b3138, [-.07, 0, 0]), box(4.5, .26, 3.5, 0, 3.72, -2.1, 0xe8edf2, [-.07, 0, 0]), box(3.8, .10, .10, 0, 3.35, -.9, DARK)); this.hut = [this.mesh(p, g)]; this.wand = this.mesh([box(.98, .035, .035, .49, 0, 0, ORANGE)], g); this.wand.position.set(-.5, .62, .03);
+    this.hut.push(...this.board(banner('VERGLAS', 3.9, .62, '#11161c', '#f2efe8'), 3.9, .62, g, 0, 3.02, -.80));
   }
   openWand(k) { this.wand.rotation.y = -k * 1.9; }
   markers() {
@@ -55,7 +59,7 @@ export class Props {
     // finish
     const z = this.finZ, x = X(z), hw = 11, y0 = w.height(x, z), g = new THREE.Group(); g.position.set(x, 0, z); this.course.add(g); this.finX = x; this.finW = hw; const arc = [], N = 40; for (let i = 0; i <= N; i++) { const a = Math.PI * i / N, px = -Math.cos(a) * hw, py = y0 - .8 + Math.pow(Math.sin(a), .62) * 7.6; arc.push(new THREE.Vector3(px, py, 0)); }
     const tb = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(arc), 72, .72, 14), n = tb.attributes.position.count, col = new Float32Array(n * 3), k1 = C(0x11161c), k2 = C(ORANGE); for (let i = 0; i < n; i++) (Math.floor(tb.attributes.uv.getX(i) * 18) % 6 === 0 ? k2 : k1).toArray(col, i * 3); tb.setAttribute('color', new THREE.BufferAttribute(col, 3)); const am = new THREE.Mesh(tb, this.mat); am.castShadow = am.receiveShadow = true; g.add(am);
-    this.sign(this.finT ||= banner('FINISH', 9, 1.25, '#d6451f', '#fff8ee'), 9, 1.25, g, 0, y0 + 5.3, 0); const ln = []; for (let q = -hw + 1; q < hw - 1; q += .5) { const zz = z, xx = x + q; const b = box(.5, .012, .32, q + .25, w.height(xx + .25, zz) + .015, 0, RED); ln.push(b); } this.mesh(ln, g, false);
+    this.board(this.finT ||= banner('FINISH', 9, 1.25, '#d6451f', '#fff8ee'), 9, 1.25, g, 0, y0 + 5.3, 0); const ln = []; for (let q = -hw + 1; q < hw - 1; q += .5) { const zz = z, xx = x + q; const b = box(.5, .012, .32, q + .25, w.height(xx + .25, zz) + .015, 0, RED); ln.push(b); } this.mesh(ln, g, false);
     // safety nets funnel the run-out
     const nt = this.net(), Pn = [], Uv = [], In = []; for (const s of [-1, 1]) { const b = Pn.length / 3; for (let i = 0; i <= 30; i++) { const zz = z - 26 + i * 3.2, xx = X(zz) + s * (hw + 1.2 + Math.max(0, i - 8) * .5) - x, y = w.height(xx + x, zz); Pn.push(xx, y - .1, zz - z, xx, y + 1.75, zz - z); Uv.push(i * 3.2 / 1.8, 0, i * 3.2 / 1.8, 1); if (i) { const a = b + (i - 1) * 2; In.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } } } const ng = new THREE.BufferGeometry(); ng.setAttribute('position', new THREE.Float32BufferAttribute(Pn, 3)); ng.setAttribute('uv', new THREE.Float32BufferAttribute(Uv, 2)); ng.setIndex(In); ng.computeVertexNormals(); const nm = new THREE.Mesh(ng, this.netM ||= enhance(new THREE.MeshStandardMaterial({ map: nt, transparent: true, side: THREE.DoubleSide, roughness: .9 }), { key: 'net' })); g.add(nm);
   }

@@ -48,7 +48,7 @@ export class Cam {
   }
   /** slow orbit used behind the menus */
   portrait(rig, s, dt, k = 0) {
-    this.t += dt; const c = this.cam, f = rig.focus, S = [[2.7, .55, .12, 31, .55], [1.5, .95, .52, 26, .8], [5.6, -.75, .5, 34, .3], [2.2, 2.5, .2, 34, .5]][k % 4], a = s.yaw + S[1] + Math.sin(this.t * .11) * .28, p = v3(f.x + Math.sin(a) * S[0], f.y + S[2] + Math.sin(this.t * .17) * .05, f.z + Math.cos(a) * S[0]); this.ground(p, .5); const wide = c.aspect > 1.2 ? 1 : 0, r = v3(Math.cos(a), 0, -Math.sin(a)); const t = v3(f.x, f.y + (k % 4 === 1 ? .36 : .12), f.z).addScaledVector(r, -S[0] * .20 * wide); this.cut = this.pk !== k || this.fresh ? 1 : 0; this.pk = k; this.fresh = 0;
+    this.t += dt; const c = this.cam, f = rig.focus, S = [[2.7, .55, .12, 31, .55], [1.5, .95, .52, 26, .8], [5.6, -.75, .5, 34, .3], [2.2, 2.5, .2, 34, .5]][k % 4], a = s.yaw + S[1] + Math.sin(this.t * .11) * .28, p = v3(f.x + Math.sin(a) * S[0], f.y + S[2] + Math.sin(this.t * .17) * .05, f.z + Math.cos(a) * S[0]); this.ground(p, .5); const wide = c.aspect > 1.2 ? 1 : 0, r = v3(Math.cos(a), 0, -Math.sin(a)); const t = v3(f.x, f.y + (k % 4 === 1 ? .36 : .12), f.z).addScaledVector(r, -S[0] * (k % 4 === 2 ? .02 : .20) * wide); this.cut = this.pk !== k || this.fresh ? 1 : 0; this.pk = k; this.fresh = 0;
     c.position.copy(p); c.up.copy(Y); c.lookAt(t); c.fov = S[3] * (wide ? 1 : 1.5); c.updateProjectionMatrix(); c.updateMatrixWorld(); this.fd = p.distanceTo(f) - .12; this.dof = S[4]; this.lm = 'portrait';
   }
 }

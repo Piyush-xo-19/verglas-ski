@@ -7,7 +7,7 @@ export class Input {
     addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault(); if (!e.repeat) { this.keys.add(e.code); this.hit(e.code); } this.set('keyboard'); }); addEventListener('keyup', e => this.keys.delete(e.code)); addEventListener('blur', () => this.keys.clear());
     addEventListener('gamepadconnected', e => { this.set('pad', e.gamepad); this.onpad?.(e.gamepad); });
   }
-  set(d, gp) { if (gp) this.kind = /054c|playstation|dualshock|dualsense|wireless controller/i.test(gp.id) ? 'ps' : /057e|nintendo|switch|pro controller/i.test(gp.id) ? 'nin' : 'xb'; if (this.device !== d) { this.device = d; this.ondevice?.(d); } }
+  set(d, gp) { if (gp) this.kind = /xbox|xinput|045e/i.test(gp.id) ? 'xb' : /054c|playstation|dualshock|dualsense|wireless controller/i.test(gp.id) ? 'ps' : /057e|nintendo|switch|pro controller/i.test(gp.id) ? 'nin' : 'xb'; if (this.device !== d) { this.device = d; this.ondevice?.(d); } }
   hit(k) { const M = { Enter: 'ok', Space: 'ok', Escape: 'pause', KeyP: 'pause', KeyC: 'cam', KeyR: 'restart', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', Backspace: 'backm', KeyM: 'mute', KeyH: 'hud' }[k]; if (M) this.press[M] = 1; }
   take(k) { const v = this.press[k]; this.press[k] = 0; return !!v; }
   clear() { this.press = {}; }
