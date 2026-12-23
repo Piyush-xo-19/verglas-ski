@@ -61,6 +61,7 @@ The one helping hand is *Landing assist*, which gently lines the skis up with th
 | `assets/` | Packed skier, trees, terrain and textures |
 | `tools/` | Blender and numpy scripts that generate everything in `assets/` |
 | `tools/single.mjs` | Builds `verglas-offline.html` (needs esbuild) |
+| `tools/web.mjs` | Copies the game for hosts that will not serve `.bin` or `.glb` files |
 | `vendor/` | three.js |
 
 ## Credits
