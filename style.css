@@ -19,6 +19,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 #ui h2 { font: 600 clamp(34px, 6.4vmin, 76px)/.95 var(--cond); }
 .sub { font-size: 1.12em; color: var(--dim); max-width: 34em; }
 .note { color: var(--dim); max-width: 38em; }
+.note.gpu { position: fixed; right: calc(var(--pad) + env(safe-area-inset-right)); bottom: calc(var(--pad) + env(safe-area-inset-bottom)); max-width: min(25em, 40vw); padding: .7em .9em; background: rgba(9, 14, 19, .72); font-size: .9em; }
 .menu { display: flex; flex-direction: column; align-items: flex-start; margin-left: -.75em; }
 .it { position: relative; display: flex; align-items: baseline; gap: 1.2em; padding: .28em 1.9em .32em .75em; font: 500 clamp(22px, 3.7vmin, 44px)/1.12 var(--cond); text-align: left; color: var(--dim); }
 .it.on { color: #fff; background: var(--wax); clip-path: polygon(0 0, calc(100% - .7em) 0, 100% 50%, calc(100% - .7em) 100%, 0 100%); }
@@ -68,3 +69,4 @@ dl > div { display: flex; justify-content: space-between; gap: 1em; padding: .22
 @media (max-width: 900px), (max-aspect-ratio: 11 / 10) { .card { position: static; transform: none; max-width: none; order: -1; padding: .9em; align-self: stretch; } .card .tx { width: auto; flex: 1; } .map { height: min(34vh, 18em); } #ui.s-setup { justify-content: flex-start; overflow-y: auto; touch-action: pan-y; } #ui::before { background: linear-gradient(0deg, rgba(8, 13, 18, .88), rgba(8, 13, 18, .25)); } .foot { display: none; } }
 @media (max-height: 520px) and (min-aspect-ratio: 11 / 10) { :root { --u: 13px; --pad: 18px; } .it { font-size: 20px; } .menu.set { width: min(44vw, 24em); } .menu.set .it { font-size: 17px; } #ui { gap: .5em; overflow-y: auto; touch-action: pan-y; justify-content: safe center; padding-bottom: var(--pad); } #ui.s-setup { justify-content: safe center; } .keys > div { padding: 0; } .card { position: fixed; right: var(--pad); top: 50%; transform: translateY(-50%); order: 0; padding: .8em; gap: .9em; align-self: auto; max-width: 50vw; } .card .tx { width: 13.5em; gap: .5em; flex: none; } .card h3 { font-size: 1.5em; } .map { height: min(78vh, 18em); } .pads { bottom: 74px; } .pads button { width: 64px; height: 64px; } }
 @media (prefers-reduced-motion: reduce) { #msg.on, #feed li { animation: none; } }
+@media (max-aspect-ratio: 1 / 1) { .note.gpu { position: static; max-width: none; padding: 0; background: none; } }

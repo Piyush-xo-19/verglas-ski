@@ -52,8 +52,8 @@ async function boot() {
   if (live && !Q.has('test')) { tick(0, 'Checking the light'); await idle(); setLevel(first()); bench(3); const t0 = performance.now(); while (performance.now() - t0 < 5000) { const ms = bench(3); await idle(); if (ms < 13 || level === lad.length - 1) break; setLevel(level + (ms > 30 ? 2 : 1)); } save(); game.frame(1 / 60); }
   $('#load').classList.add('out'); setTimeout(() => { $('#load').hidden = true; }, 700); ui.show('title'); window.__ready = 1; if (Q.has('test')) return;
   // ---- loop. Slow frames only cost quality if drawing is really what takes the time: a browser that is capped at 30 a second must not blur the game
-  let last = performance.now(), avg = 16, bad = 0, good = 0; cool = 3; const loop = now => {
-    requestAnimationFrame(loop); const ms = Math.min(now - last, 250); last = now; if (ms <= 0) return; const s = ms / 1000, on = live && game.state !== 'pause'; cool -= s; avg += (Math.min(ms, 60) - avg) * .05; game.fps = 1000 / avg;
+  let last = performance.now(), tf = last, nf = 0, avg = 16, bad = 0, good = 0; cool = 3; const loop = now => {
+    requestAnimationFrame(loop); const ms = Math.min(now - last, 250); last = now; if (ms <= 0) return; const s = ms / 1000, on = live && game.state !== 'pause'; cool -= s; avg += (Math.min(ms, 60) - avg) * .05; nf++; if (now - tf > 700) { game.fps = nf * 1000 / (now - tf); nf = 0; tf = now; }
     if (on && cool <= 0 && avg > 21.5) bad += s; else bad = 0; if (bad > 1.2 && level < lad.length - 1) { bad = 0; const c = cost(() => game.frame(s)); if (c > 14.5) { cool = 2.5; setLevel(level + (c > 32 ? 2 : 1)); save(); } else cool = 15; return; }
     if (on && cool <= 0 && avg < 18 && level > first() && ups < 2 && game.state === 'menu') good += s; else good = 0; if (good > 6) { good = 0; ups++; cool = 3; const k = lad[level - 1][1] / lad[level][1]; if (bench(2) * Math.max(1.25, k * k) < 11) { setLevel(level - 1); save(); } }
     r.info.reset(); game.frame(s);

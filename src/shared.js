@@ -20,9 +20,9 @@ float layerTau(float beta, float base, float scale, float y0, float dy, float d)
 }
 vec3 applyAir(vec3 col, vec3 rel) {
   float d = length(rel); vec3 dir = rel / max(d, 1e-4);
-  float t1 = layerTau(uHaze.x, uHaze.y, uHaze.z, cameraPosition.y, rel.y, d) + uHaze.w * d;
+  float t1 = layerTau(uHaze.x, uHaze.y, uHaze.z, cameraPosition.y, rel.y, d), tw = uHaze.w * d;   // air reddens what is far away, falling snow only greys it
   float t2 = min(layerTau(uValley.x, uValley.y, uValley.z, cameraPosition.y, rel.y, d), 40.);
-  vec3 T1 = exp(-t1 * vec3(.62, 1., 1.55));
+  vec3 T1 = exp(-t1 * vec3(.62, 1., 1.55) - tw); t1 += tw;
   vec3 inS = textureLod(uSkyCube, vec3(dir.x, max(dir.y, .025), dir.z), 5.).rgb;
   float mu = max(dot(dir, uSunDir), 0.); 
   col = mix(inS, col, T1);

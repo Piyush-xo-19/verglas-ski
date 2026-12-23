@@ -16,7 +16,9 @@ python3 -m http.server 8000
 
 Then open `http://localhost:8000`.
 
-A current Chrome, Edge, Firefox or Safari with hardware acceleration is needed. Graphics start on Auto: while the game loads it times real frames and picks the most detail your graphics card can hold. The picture is shown at the resolution of the screen, capped on very large displays; on slower machines the scene is drawn smaller and rebuilt by temporal anti-aliasing. Motion blur is off unless you turn it on in Settings.
+A current Chrome, Edge, Firefox or Safari with hardware acceleration is needed. Graphics start on Auto: while the game loads it times real frames and picks the most detail your graphics card can hold. The picture is shown at the resolution of the screen, capped on very large displays; on slower machines the scene is drawn smaller and rebuilt by temporal anti-aliasing. A quality picked by hand keeps its details and only draws fewer pixels when the card falls behind. Motion blur is off unless you turn it on in Settings.
+
+If the game runs slowly, open Settings: it names the graphics card in use and the frame rate. Laptops with two graphics chips often give the browser the weak one. On Windows, go to Settings, System, Display, Graphics, add your browser and choose High performance.
 
 Trees, lift towers, rocks and the finish arch are solid. If you lose the piste, an arrow at the top of the screen points the way back.
 
@@ -44,7 +46,7 @@ The mouse takes over steering as soon as it is moved, and A or D takes it back. 
 - **Downhill:** thirteen wide gates over 3.9 km. A clean tuck passes 150 km/h.
 - **Giant slalom:** forty-four gates on the upper mountain. Each missed gate costs two seconds.
 
-Every event runs on each of the three lines, at dawn, noon, golden hour or in a storm. Any run can be watched again from several cameras.
+Every event runs on each of the three lines, at dawn, noon, golden hour or in a storm. Any run can be watched again from several cameras. Cameras are chase, drone, helmet and broadcast.
 
 ## Physics
 
@@ -54,6 +56,7 @@ The skier is stepped 240 times a second.
 - **Balance:** lean is set by speed and turn radius, the same way it is for a real skier.
 - **Drag:** air resistance depends on stance, which is why a tuck is faster. Powder, groomed snow and ice each have their own friction and grip.
 - **Air:** spin is set at take-off and nothing adds to it in flight. Tucking or grabbing speeds the rotation up and opening out slows it down.
+- **Deep snow:** off the piste the skis sink, slow down and cut a trench with raised rims that stays in the snow.
 - **Landings:** the legs absorb what they can. Land too hard, too crooked or too far over and the skier falls as a ragdoll.
 
 The one helping hand is *Landing assist*, which gently lines the skis up with the direction of travel. It can be turned off in Settings.
