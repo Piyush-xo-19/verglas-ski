@@ -9,7 +9,7 @@ const K = 9200, C = 2 * Math.sqrt(K * MASS) * .62, LEG_MAX = 1.0, LEG_MIN = .46,
 export class Skier {
   constructor(world, forest) {
     this.w = world; this.f = forest; this.c = V(); this.v = V(); this.n = V().set(0, 1, 0); this.fw = V(); this.lf = V(); this.q = new THREE.Quaternion(); this.L = V(); this.acc = V(); this.t1 = V(); this.t2 = V(); this.t3 = V(); this.m = {}; this.g = { x: 0, z: 0 };
-    this.on = {}; this.assist = 1; this.wind = V(); this.reset(0, 40, 0);
+    this.on = {}; this.assist = 1; this.draft = 1; this.wind = V(); this.reset(0, 40, 0);
   }
   emit(k, e) { this.on[k]?.(e); }
   reset(x, z, yaw, speed = 0) {
@@ -25,7 +25,7 @@ export class Skier {
     this.speed = this.v.length(); this.top = Math.max(this.top, this.speed); this.dist += this.speed * dt; this.impact = damp(this.impact, 0, 6, dt); this.plant = Math.max(0, this.plant - dt);
     if (!Number.isFinite(this.c.x + this.v.x)) this.reset(0, 40, 0);
   }
-  drag(cda, dt) { const rel = this.t1.copy(this.v).sub(this.wind), s = rel.length(); this.acc.addScaledVector(rel, -.5 * .96 * cda * s / MASS); }      // air at ~2800 m, -8 C
+  drag(cda, dt) { const rel = this.t1.copy(this.v).sub(this.wind), s = rel.length(); this.acc.addScaledVector(rel, -.5 * .96 * cda * this.draft * s / MASS); }      // air at ~2800 m, -8 C
   stepGround(i, dt) {
     const w = this.w, c = this.c, v = this.v, h = w.height(c.x, c.z, this.g), n = this.n, m = w.masks(c.x, c.z, this.m), px = n.x, pz = n.z; n.set(-this.g.x, 1, -this.g.z).normalize(); this.rough = damp(this.rough, (Math.abs(n.x - px) + Math.abs(n.z - pz)) / dt, 8, dt);
     const d = this.d = (c.y - h) * n.y, dd = v.dot(n); this.basis(); const powder = 1 - m.groom, ice = m.ice; this.powder = powder; this.ice = ice; this.slopeDeg = Math.acos(n.y) * 57.3;

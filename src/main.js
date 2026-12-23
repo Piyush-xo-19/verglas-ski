@@ -11,6 +11,7 @@ import { Audio } from './audio.js';
 import { Input } from './input.js';
 import { UI } from './ui.js';
 import { Game } from './game.js';
+import { Coop, SUITS } from './coop.js';
 import { U, clamp } from './shared.js';
 
 const $ = s => document.querySelector(s), Q = new URLSearchParams(location.search), canvas = $('#c');
@@ -34,11 +35,13 @@ async function boot() {
   await Promise.all(cache.values()); const idle = () => new Promise(z => setTimeout(z, 0)); tick(0, 'Raising the mountain'); await idle();
   const scene = new THREE.Scene(), world = new World(r, scene, load); world.keep = t => !Props.clear(t.x, t.z); await world.init(); tick(1); await idle(); const sky = new Sky(r, scene), post = new Post(r);
   const sun = new THREE.DirectionalLight(0xffffff, 1); scene.add(sun, sun.target); sun.castShadow = true; Object.assign(sun.shadow.camera, { near: 1, far: 420 }); sun.shadow.bias = -.0004; sun.shadow.normalBias = .03;
-  tick(1, 'Planting the forest'); await idle(); const forest = new Forest(r, scene, world, await glb('nature.glb'), await tex('bough.webp', true)); tick(1, 'Waxing the skis'); await idle(); const T = {}; for (const k of ['jacket_c', 'jacket_n', 'jacket_o', 'pants_c', 'pants_n', 'pants_o', 'head_c', 'head_n', 'head_o', 'ski_c']) T[k] = await tex(k + '.webp', false); const rig = new Rig(scene, await glb('skier.glb'), await json('skier.json'), T, world); post.track(rig); try { await Promise.all([document.fonts.load('600 40px "Barlow Condensed"'), document.fonts.load('500 40px "Barlow Condensed"')]); } catch { /* fallback font */ }
+  tick(1, 'Planting the forest'); await idle(); const forest = new Forest(r, scene, world, await glb('nature.glb'), await tex('bough.webp', true)); tick(1, 'Waxing the skis'); await idle(); const T = {}; for (const k of ['jacket_c', 'jacket_n', 'jacket_o', 'pants_c', 'pants_n', 'pants_o', 'head_c', 'head_n', 'head_o', 'ski_c']) T[k] = await tex(k + '.webp', false); const meta = await json('skier.json'), rig = new Rig(scene, await glb('skier.glb'), meta, T, world); rig.main = true; post.track(rig); try { await Promise.all([document.fonts.load('600 40px "Barlow Condensed"'), document.fonts.load('500 40px "Barlow Condensed"')]); } catch { /* fallback font */ }
   const crowd = []; (await glb('crowd.glb')).scene.traverse(o => { if (o.isMesh) crowd.push(Props.dyed(o)); }); const props = new Props(scene, world, crowd), fx = new Fx(scene, world); tick(1, 'First light'); await idle();
   const game = window.__game = new Game({ r, scene, world, forest, sky, post, sun, rig, props, fx, audio, input, ui: Object.assign(ui, { g: null }), store, quality: TIERS.high, onsave: save, show: null }); 
   { let n = ''; try { const gl = r.getContext(), e = gl.getExtension('WEBGL_debug_renderer_info'); n = String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); } catch { /* hidden by the browser */ } const a = /^ANGLE \((.*)\)$/.exec(n); if (a) n = a[1].split(', ')[1] || a[1]; game.gpu = n.replace(/ANGLE Metal Renderer: |\s*(\(0x[0-9a-f]+\)|Direct3D.*|OpenGL.*|vs_\d.*|\/PCIe.*)/gi, '').replace(/\((R|TM)\)/gi, '').trim(); game.shared = /intel(?!.*arc)|radeon graphics|radeon vega|swiftshader|basic render|llvmpipe/i.test(game.gpu); }
-  ui.g = game; game.ui = ui; game.sk.assist = store.set.assist ? 1 : 0;
+  // a friend's body: the same mesh and textures once more, with bones and colours of its own
+  const body = async () => { const b = new Rig(scene, await glb('skier.glb'), meta, T, world); b.skinned.forEach((o, i) => { o.geometry.dispose(); o.geometry = rig.skinned[i].geometry; }); for (const k of ['l', 'r']) for (const n of ['ski', 'pole']) b[n][k].children.forEach((o, i) => { o.geometry = rig[n][k].children[i].geometry; }); post.track(b); return b; };
+  game.coop = new Coop(game, body); rig.suit(SUITS[store.me.col & 7][1]); ui.g = game; game.ui = ui; game.sk.assist = store.set.assist ? 1 : 0;
   // ---- resolution and quality
   let level = 0, scale = 1, lad = LADDER.auto, lname = 'auto', stale = true, asp = 0; const mobile = matchMedia('(pointer: coarse)').matches, size = () => { stale = true; };
   game.fit = () => { if (!stale) return; stale = false; const w = innerWidth || 1280, h = innerHeight || 720, k = Math.min(devicePixelRatio || 1, 2, Math.sqrt(game.quality.px / (w * h))), W = Math.max(320, Math.round(w * k)), H = Math.max(180, Math.round(h * k)); if (canvas.width !== W || canvas.height !== H) { r.setPixelRatio(1); r.setSize(W, H, false); } post.size(W, H, scale); if (asp !== w / h) { asp = w / h; post.first = true; game.cam.aspect = asp; game.cam.updateProjectionMatrix(); } };
@@ -50,7 +53,7 @@ async function boot() {
   const gl = r.getContext(), px = new Uint8Array(4), wait = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px), cost = f => { wait(); const t = performance.now(); r.info.reset(); f(); wait(); return performance.now() - t; }, bench = n => { let b = 1e9; for (let i = 0; i < n; i++) b = Math.min(b, cost(() => { game.fit(); game.bench(); })); return b; }, live = !Q.has('q');
   // find what this machine can hold while the loading screen still covers the picture
   if (live && !Q.has('test')) { tick(0, 'Checking the light'); await idle(); setLevel(first()); bench(3); const t0 = performance.now(); while (performance.now() - t0 < 5000) { const ms = bench(3); await idle(); if (ms < 13 || level === lad.length - 1) break; setLevel(level + (ms > 30 ? 2 : 1)); } save(); game.frame(1 / 60); }
-  $('#load').classList.add('out'); setTimeout(() => { $('#load').hidden = true; }, 700); ui.show('title'); window.__ready = 1; if (Q.has('test')) return;
+  $('#load').classList.add('out'); setTimeout(() => { $('#load').hidden = true; }, 700); ui.show('title'); { const c = /^[a-z]{5}$/i.exec(Q.get('room') || ''); if (c) { ui.show('coop'); game.coop.enter(c[0].toUpperCase()); } } window.__ready = 1; if (Q.has('test')) return;
   // ---- loop. Slow frames only cost quality if drawing is really what takes the time: a browser that is capped at 30 a second must not blur the game
   let last = performance.now(), tf = last, nf = 0, avg = 16, bad = 0, good = 0; cool = 3; const loop = now => {
     requestAnimationFrame(loop); const ms = Math.min(now - last, 250); last = now; if (ms <= 0) return; const s = ms / 1000, on = live && game.state !== 'pause'; cool -= s; avg += (Math.min(ms, 60) - avg) * .05; nf++; if (now - tf > 700) { game.fps = nf * 1000 / (now - tf); nf = 0; tf = now; }

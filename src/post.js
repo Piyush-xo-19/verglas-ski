@@ -6,7 +6,7 @@ const HF = THREE.HalfFloatType;
 /** How far every pixel of the skier moved on screen since the last frame. His meshes are drawn once more with the bones of this frame and of the one before;
     with that the temporal pass can follow a swinging arm as exactly as it follows the mountain, so his outline is as clean as everything else. */
 class Motion {
-  constructor(rig) {
+  constructor() {
     this.s = new THREE.Scene(); this.s.matrixWorldAutoUpdate = false; this.L = []; this.B = new Map(); this.cr = { value: new THREE.Matrix4() }; this.pr = { value: new THREE.Matrix4() }; this.cc = { value: new THREE.Vector3() }; this.pc = { value: new THREE.Vector3() }; this.jt = { value: new THREE.Vector2() };
     const vs = `uniform mat4 cr, pr, pm; uniform vec3 cc, pc, uThin; uniform vec2 jt; uniform float thin; varying vec3 a, b;
       #include <skinning_pars_vertex>
@@ -19,8 +19,11 @@ class Motion {
         q = bindMatrixInverse * (pbone(skinIndex.x) * v * skinWeight.x + pbone(skinIndex.y) * v * skinWeight.y + pbone(skinIndex.z) * v * skinWeight.z + pbone(skinIndex.w) * v * skinWeight.w); p.w = q.w = 1.;
       #endif
         vec4 k = cr * vec4((modelMatrix * p).xyz - cc, 1.), o = pr * vec4((pm * q).xyz - pc, 1.); a = k.xyw; b = o.xyw; if (thin > 0.) { vec3 n = mat3(modelMatrix) * normal; k.xy += (cr * vec4(n / length(n), 0.)).xy * clamp(uThin.z * k.w - thin, 0., thin * 6.); } k.xy += jt * 2. * k.w; gl_Position = k; }`;
-    const mat = u => new THREE.ShaderMaterial({ vertexShader: vs, fragmentShader: 'varying vec3 a, b; void main(){ gl_FragColor = vec4((a.xy / a.z - b.xy / max(b.z, .01)) * .5, 0., 1.); }', side: THREE.DoubleSide, uniforms: { cr: this.cr, pr: this.pr, cc: this.cc, pc: this.pc, jt: this.jt, uThin: U.uThin, thin: { value: 0 }, pm: { value: new THREE.Matrix4() }, ...u } });
-    const add = (o, m, up) => { m.frustumCulled = false; m.matrixAutoUpdate = false; this.s.add(m); this.L.push({ o, m, up, on: false }); };
+    this.mat = u => new THREE.ShaderMaterial({ vertexShader: vs, fragmentShader: 'varying vec3 a, b; void main(){ gl_FragColor = vec4((a.xy / a.z - b.xy / max(b.z, .01)) * .5, 0., 1.); }', side: THREE.DoubleSide, uniforms: { cr: this.cr, pr: this.pr, cc: this.cc, pc: this.pc, jt: this.jt, uThin: U.uThin, thin: { value: 0 }, pm: { value: new THREE.Matrix4() }, ...u } });
+  }
+  /** one more skier whose limbs move on their own */
+  add(rig) {
+    const mat = this.mat, add = (o, m, up) => { m.frustumCulled = false; m.matrixAutoUpdate = false; this.s.add(m); this.L.push({ o, m, up, on: false }); };
     for (const o of rig.skinned) { const k = o.skeleton; if (!k.boneTexture) k.computeBoneTexture(); let t = this.B.get(k); if (!t) { const d = k.boneTexture; t = new THREE.DataTexture(new Float32Array(d.image.data), d.image.width, d.image.height, d.format, d.type); t.needsUpdate = true; this.B.set(k, t); } const m = new THREE.SkinnedMesh(o.geometry, mat({ pt: { value: t } })); m.bindMode = THREE.DetachedBindMode; m.bind(k, o.bindMatrix); m.bindMatrixInverse.copy(o.bindMatrixInverse); add(o, m, [rig.root]); }
     for (const g of [rig.ski.l, rig.ski.r, rig.pole.l, rig.pole.r]) for (const o of g.children) add(o, new THREE.Mesh(o.geometry, mat({ thin: { value: o.userData.thin || 0 } })), [g]);
   }
@@ -101,7 +104,7 @@ export class Post {
     this.lr = [0, 1].map(() => new THREE.WebGLRenderTarget(1, 1, { type: HF, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter })); this.li = 0;
     this.vp = new THREE.Matrix4(); this.pvp = new THREE.Matrix4(); this.sunP = new THREE.Vector4(); this.exposure = 1; this.first = true;
   }
-  track(rig) { this.motion = new Motion(rig); }
+  track(rig) { (this.motion ||= new Motion()).add(rig); }
   /** w x h: the picture on screen; k: the share of it, per side, that the scene is drawn at */
   size(w, h, k = 1) {
     const iw = Math.max(16, Math.round(w * k)), ih = Math.max(16, Math.round(h * k)); if (this.w === w && this.h === h && this.iw === iw) return; const same = this.w === w && this.h === h; this.iw = iw; this.ih = ih; U.uPix.value = lerp(1, k, .7); this.jn = Math.min(32, Math.ceil(8 / (k * k)));

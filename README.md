@@ -1,6 +1,6 @@
 # VERGLAS
 
-A cinematic downhill skiing game that runs in the browser (three.js, WebGL 2). Four kilometres of mountain, three lines, three events, and skis that are simulated rather than animated. Plays on keyboard and mouse, controller or touch.
+A cinematic downhill skiing game that runs in the browser (three.js, WebGL 2). Four kilometres of mountain, three lines, three events, and skis that are simulated rather than animated. Alone or with up to three friends on the same mountain. Plays on keyboard and mouse, controller or touch.
 
 ## Play
 
@@ -14,7 +14,11 @@ A cinematic downhill skiing game that runs in the browser (three.js, WebGL 2). F
 python3 -m http.server 8000
 ```
 
-Then open `http://localhost:8000`.
+Then open `http://localhost:8000`. That is enough for riding alone. To try co-op on your own computer as well, start the game together with its small co-op server (Node 20 or newer):
+
+```bash
+npm install && node tools/serve.mjs 8000
+```
 
 A current Chrome, Edge, Firefox or Safari with hardware acceleration is needed. Graphics start on Auto: while the game loads it times real frames and picks the most detail your graphics card can hold. The picture is shown at the resolution of the screen, capped on very large displays; on slower machines the scene is drawn smaller and rebuilt by temporal anti-aliasing. A quality picked by hand keeps its details and only draws fewer pixels when the card falls behind. Motion blur is off unless you turn it on in Settings.
 
@@ -48,6 +52,18 @@ The mouse takes over steering as soon as it is moved, and A or D takes it back. 
 
 Every event runs on each of the three lines, at dawn, noon, golden hour or in a storm. Any run can be watched again from several cameras. Cameras are chase, drone, helmet and broadcast.
 
+## Riding with friends
+
+Choose *Ride with friends*, open a room and send the link. Whoever opens it stands next to you at the start hut; up to four can ride together. With a code instead of the link, use *Join by code*, which also works from a controller.
+
+- **The host** (whoever has been in the room longest) picks the event, the line and the light, and starts for everybody. All countdowns end at the same moment. If the host leaves, the next one takes over.
+- **Free ride:** the points of the team add up. There are extra points for riding side by side and for landing a trick while a friend is in the air too.
+- **Downhill and giant slalom:** a gate counts as soon as anybody takes it. The time stops when the last one is down, plus two seconds for each gate that nobody took. Team bests are kept separately for two, three and four riders.
+- **On the snow:** friends are solid. Lean on each other and you both get pushed, run into somebody fast and you fall. Close behind another skier the air drags less.
+- **Late or lost:** join a run that has already started, and in free ride use *Drop in beside* in the pause menu to get back to a friend. Pausing only stops you.
+
+Each game simulates its own skier. Where he is goes to the others about twenty times a second, and they run the same physics in between, so a friend's turns, jumps and falls are real there too. The players connect to each other directly (WebRTC), as in most peer-to-peer games, which means that their devices exchange network addresses. Where a direct connection is not possible, the messages go through the server. The server only introduces the players of a room to each other and stores nothing but the room for as long as somebody is in it.
+
 ## Physics
 
 The skier is stepped 240 times a second.
@@ -66,8 +82,11 @@ The one helping hand is *Landing assist*, which gently lines the skis up with th
 | Path | What |
 | --- | --- |
 | `src/` | Game code, plain ES modules with no build step |
+| `src/net.js`, `src/coop.js` | Connection between players; friends, team runs and results |
+| `server/rooms.js`, `api/ws.js` | The co-op server: rooms and message passing over WebSocket, run as a Vercel Function |
 | `assets/` | Packed skier, trees, terrain and textures |
 | `tools/` | Blender and numpy scripts that generate everything in `assets/` |
+| `tools/serve.mjs` | Serves the game and the co-op server locally |
 | `tools/single.mjs` | Builds `verglas-offline.html` (needs esbuild) |
 | `tools/web.mjs` | Copies the game for hosts that will not serve `.bin` or `.glb` files |
 | `vendor/` | three.js |

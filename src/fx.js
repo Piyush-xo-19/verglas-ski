@@ -22,19 +22,19 @@ export class Fx {
   burst(p, v, n, pow, k = 1) { for (let q = 0; q < n; q++) { const a = R() * 6.28, r = pow * (.3 + R()); this.add(p.x + (R() - .5) * .8, p.y + .05 + R() * .2, p.z + (R() - .5) * .8, v.x * .35 + Math.cos(a) * r, 1 + R() * pow * .75, v.z * .35 + Math.sin(a) * r, q % 3 ? (.012 + R() * .02) : (.25 + R() * .45) * k, .5 + R() * .9, q % 3 ? .9 : .32, q % 3 ? 1 : 0); } }
   /** snow thrown by the skis: a dense plume off the outside of every hard turn, a roll over the shins in deep snow. e, gr: emission carry */
   skis(s, rig, dt) {
-    if (s.mode !== 'ground' || s.speed < 1.2) return; const pw = s.powder || 0, load = clamp(s.N / 900, 0, 2.4), sp = s.speed, ed = Math.abs(Math.sin(s.edge || 0)), carve = load * ed * smooth(5, 24, sp) * (1 - .6 * (s.hock || 0)), skid = clamp(s.skid * load * .11, 0, 1.6), deep = pw * smooth(3, 18, sp);
-    const P = this.pl = lerp(this.pl || 0, clamp(carve * lerp(.85, 1, pw) + skid * lerp(.8, 1, pw) + deep * .35, 0, 2), 1 - Math.exp(-14 * dt)); const l = s.lf, out = -Math.sign(s.side || s.phi || 1), wf = (s.wedge || 0) * smooth(1, 8, sp), f = rig._f ||= new THREE.Vector3(), o3 = this._o ||= new THREE.Vector3();
+    const E = rig.fxs ||= {}; if (s.mode !== 'ground' || s.speed < 1.2) return; const pw = s.powder || 0, load = clamp(s.N / 900, 0, 2.4), sp = s.speed, ed = Math.abs(Math.sin(s.edge || 0)), carve = load * ed * smooth(5, 24, sp) * (1 - .6 * (s.hock || 0)), skid = clamp(s.skid * load * .11, 0, 1.6), deep = pw * smooth(3, 18, sp);
+    const P = E.pl = lerp(E.pl || 0, clamp(carve * lerp(.85, 1, pw) + skid * lerp(.8, 1, pw) + deep * .35, 0, 2), 1 - Math.exp(-14 * dt)); if (rig.main) this.pl = P; const l = s.lf, out = -Math.sign(s.side || s.phi || 1), wf = (s.wedge || 0) * smooth(1, 8, sp), f = rig._f ||= new THREE.Vector3(), o3 = this._o ||= new THREE.Vector3();
     const from = (u, w) => { const sd = R() < w ? (s.side > 0 ? 'r' : 'l') : (s.side > 0 ? 'l' : 'r'), k = rig.ski[sd]; f.set(0, 0, 1).applyQuaternion(k.quaternion); return o3.copy(k.position).addScaledVector(f, u); }, both = () => (s.phi && Math.abs(s.phi) > .16) || s.skid > 1.5 ? out : R() < .5 ? 1 : -1;
     // the cloud
-    this.e = (this.e || 0) + dt * (P * 104 + wf * 22); let n = Math.min(this.e | 0, 9); this.e -= n;
+    E.e = (E.e || 0) + dt * (P * 104 + wf * 22); let n = Math.min(E.e | 0, 9); E.e -= n;
     for (; n > 0; n--) { const p = from((R() - .72) * 1.2, .6), o = both(), q = .35 + R() * .75, a = (.6 + 3.1 * P) * q, keep = lerp(.10, .58, R()); this.add(p.x, p.y + .05 + rig.sink * .8, p.z, s.v.x * keep + l.x * o * a, .4 + R() * (.8 + 2.3 * P), s.v.z * keep + l.z * o * a, .10 + R() * .13 + .10 * Math.min(P, 1.4), .6 + R() * (.5 + .75 * P), .26 + .24 * Math.min(P, 1.4), 0); }
     // the grains that fly ahead of it
-    this.gr = (this.gr || 0) + dt * (P * 430 + sp * .9 + wf * 60); n = Math.min(this.gr | 0, 26); this.gr -= n;
+    E.gr = (E.gr || 0) + dt * (P * 430 + sp * .9 + wf * 60); n = Math.min(E.gr | 0, 26); E.gr -= n;
     for (; n > 0; n--) { const p = from((R() - .6) * 1.3, .62), o = both(), q = Math.pow(R(), .7), a = (.5 + 4.2 * P) * q, keep = lerp(.35, .78, R()); this.add(p.x, p.y + .03 + rig.sink * .8, p.z, s.v.x * keep + l.x * o * a, .4 + R() * (.9 + 3.4 * P), s.v.z * keep + l.z * o * a, .006 + R() * R() * .019, .35 + R() * .6, .9, 1); }
   }
   /** grooves the skis leave behind */
   tracks(s, rig) {
-    const w = this.w, T = this.tr ||= {}, pw = clamp((rig.sink || 0) / .15, 0, 1);   // the depth follows the skis
+    const w = this.w, T = (rig.fxs ||= {}).tr ||= {}, pw = clamp((rig.sink || 0) / .15, 0, 1);   // the depth follows the skis
     for (const k of ['l', 'r']) {
       const o = rig.ski[k], p = o.position, q = T[k]; if (s.mode !== 'ground' || s.N < 60) { T[k] = null; continue; } if (!q) { T[k] = { x: p.x, z: p.z, s: 0 }; continue; } const dx = p.x - q.x, dz = p.z - q.z, d = Math.hypot(dx, dz); if (d < .07) continue; if (d > 4) { q.x = p.x; q.z = p.z; continue; }
       const f = rig._f ||= new THREE.Vector3(); f.set(0, 0, 1).applyQuaternion(o.quaternion); const mx = dx / d, mz = dz / d, sn = Math.min(1, Math.abs(f.x * mz - f.z * mx)), ld = clamp(s.N / 900, .3, 2), e = Math.abs(Math.sin(s.edge || 0)); q.s = lerp(q.s, sn, .5); const half = lerp(.085 + .055 * e, .30, pw) + q.s * .62, depth = lerp(.012 + .040 * e * ld + .03 * q.s, .17 + .06 * ld, pw) * lerp(1, .72, q.s), bias = clamp((s.edge || 0) * -1.1, -1, 1) * (1 - pw * .6);

@@ -21,7 +21,7 @@ const okOrigin = (q, own) => { const o = q.headers.origin; if (!o || o === 'null
 
 class Room {
   constructor(code, cache) { this.code = code; const via = f => (...a) => { const c = this.here.values().next().value; return c ? c.within(f, ...a) : f(...a); }; /* the cache only answers inside a request, so each call is made on behalf of a player who is connected */ this.cache = cache && { get: via(k => cache.get(k)), set: via((k, v, o) => cache.set(k, v, o)) }; this.here = new Map(); this.far = new Map(); this.out = []; this.n = 0; this.seen = new Map(); this.busy = false; this.next = 0; this.born = Date.now(); }
-  who() { const L = []; for (const c of this.here.values()) L.push({ id: c.id, name: c.name, col: c.col, at: c.at }); for (const f of this.far.values()) for (const p of f.who) if (!this.here.has(p.id)) L.push(p); return L.sort((a, b) => a.at - b.at || a.id - b.id); }
+  who() { const L = []; for (const c of this.here.values()) L.push({ id: c.id, name: c.name, col: c.col, at: c.at }); for (const [i, f] of this.far) for (const p of f.who) if (!this.here.has(p.id)) L.push({ ...p, far: i.slice(0, 4) }); return L.sort((a, b) => a.at - b.at || a.id - b.id); }
   tell() { const who = this.who(), now = Date.now(); for (const c of this.here.values()) c.send({ t: 'room', you: c.id, at: c.at, now, who }); }
   /** a message (object) or data (buffer) from one player to another, or to everyone else when id is 0 */
   pass(from, id, m, bin, back = false) {
