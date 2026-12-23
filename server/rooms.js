@@ -11,6 +11,7 @@
 // Two players can land on different instances of the function. Then the instances write what they have to say into the shared
 // Runtime Cache and read each other's notes. It is slow, but enough for the players to find a direct connection.
 import { createHash, randomBytes } from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { WebSocketServer } from 'ws';
 
 const MAX = 4, SIZE = 16384, ALIVE = 9000, me = randomBytes(6).toString('hex');
@@ -19,7 +20,7 @@ const idOf = tok => { const h = createHash('sha256').update(tok).digest(); retur
 const okOrigin = (q, own) => { const o = q.headers.origin; if (!o || o === 'null') return true; try { const h = new URL(o); return h.host === q.headers.host || h.hostname === 'localhost' || h.hostname === '127.0.0.1' || own.includes(h.host); } catch { return false; } };
 
 class Room {
-  constructor(code, cache) { this.code = code; this.cache = cache; this.here = new Map(); this.far = new Map(); this.out = []; this.n = 0; this.seen = new Map(); this.busy = false; this.next = 0; this.born = Date.now(); }
+  constructor(code, cache) { this.code = code; const via = f => (...a) => { const c = this.here.values().next().value; return c ? c.within(f, ...a) : f(...a); }; /* the cache only answers inside a request, so each call is made on behalf of a player who is connected */ this.cache = cache && { get: via(k => cache.get(k)), set: via((k, v, o) => cache.set(k, v, o)) }; this.here = new Map(); this.far = new Map(); this.out = []; this.n = 0; this.seen = new Map(); this.busy = false; this.next = 0; this.born = Date.now(); }
   who() { const L = []; for (const c of this.here.values()) L.push({ id: c.id, name: c.name, col: c.col, at: c.at }); for (const f of this.far.values()) for (const p of f.who) if (!this.here.has(p.id)) L.push(p); return L.sort((a, b) => a.at - b.at || a.id - b.id); }
   tell() { const who = this.who(), now = Date.now(); for (const c of this.here.values()) c.send({ t: 'room', you: c.id, at: c.at, now, who }); }
   /** a message (object) or data (buffer) from one player to another, or to everyone else when id is 0 */
@@ -46,7 +47,7 @@ class Room {
 export function attach(server, { cache = null, origins = [] } = {}) {
   const rooms = new Map(), wss = new WebSocketServer({ server, maxPayload: SIZE, verifyClient: ({ req }) => okOrigin(req, origins) });
   wss.on('connection', ws => {
-    const c = { ws, id: 0, room: null, name: '', col: 0, at: 0, fill: 400, t: Date.now(), last: Date.now(), send(o) { if (ws.readyState === 1) ws.send(JSON.stringify(o), () => {}); } }; ws.c = c;
+    const c = { ws, within: AsyncLocalStorage.snapshot(), id: 0, room: null, name: '', col: 0, at: 0, fill: 400, t: Date.now(), last: Date.now(), send(o) { if (ws.readyState === 1) ws.send(JSON.stringify(o), () => {}); } }; ws.c = c;
     const hello = setTimeout(() => { if (!c.room) ws.close(4000, 'join first'); }, 8000);
     ws.on('error', () => {});
     ws.on('message', (d, bin) => {
@@ -63,8 +64,8 @@ export function attach(server, { cache = null, origins = [] } = {}) {
       }
       if (m.t === 'bye') ws.close(1000);
     });
-    ws.on('close', () => { clearTimeout(hello); const r = c.room; if (!r || r.here.get(c.id) !== c) return; r.here.delete(c.id); c.room = null; r.next = 0; if (r.here.size) r.tell(); });
+    ws.on('close', () => { clearTimeout(hello); const r = c.room; if (!r || r.here.get(c.id) !== c) return; r.here.delete(c.id); r.last = c; c.room = null; r.next = 0; if (r.here.size) r.tell(); });
   });
-  setInterval(() => { const now = Date.now(); for (const [k, r] of rooms) { for (const c of r.here.values()) if (now - c.last > 40000) c.ws.terminate(); if (!r.here.size) { if (r.busy) continue; rooms.delete(k); if (r.far.size) cache.set(`verglas:${k}:${me}`, { at: now, who: [], out: r.out.filter(o => now - o[5] < 6000) }, { ttl: 20 }).catch(() => {}); continue; } r.bridge(now); } }, 100).unref?.();
+  setInterval(() => { const now = Date.now(); for (const [k, r] of rooms) { for (const c of r.here.values()) if (now - c.last > 40000) c.ws.terminate(); if (!r.here.size) { if (r.busy) continue; rooms.delete(k); if (r.far.size) r.last.within((k, v, o) => cache.set(k, v, o), `verglas:${k}:${me}`, { at: now, who: [], out: r.out.filter(o => now - o[5] < 6000) }, { ttl: 20 }).catch(() => {}); continue; } r.bridge(now); } }, 100).unref?.();
   return { rooms, wss };
 }
