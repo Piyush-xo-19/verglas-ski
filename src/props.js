@@ -1,7 +1,7 @@
 // Everything people have put on the mountain: start hut, gates, finish, piste markers, jump lines, chairlift.
 import * as THREE from 'three';
 import { mergeGeometries } from '../vendor/utils/BufferGeometryUtils.js';
-import { enhance, clamp, lerp } from './shared.js';
+import { matte, clamp, lerp } from './shared.js';
 import { Arena } from './arena.js';
 const C = x => new THREE.Color(x), M4 = () => new THREE.Matrix4();
 const box = (w, h, d, x, y, z, c, r) => part(new THREE.BoxGeometry(w, h, d), x, y, z, c, r), cyl = (r0, r1, h, x, y, z, c, r, n = 10) => part(new THREE.CylinderGeometry(r0, r1, h, n), x, y, z, c, r);
@@ -12,10 +12,10 @@ function banner(text, w, h, bg, fg, sub) { const c = document.createElement('can
 
 export class Props {
   constructor(scene, world, crowd) {
-    this.s = scene; this.w = world; this.mat = enhance(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .55 }), { key: 'prop' }); this.course = new THREE.Group(); scene.add(this.course); this.gates = []; this.arena = new Arena(this, crowd); this.start(); this.markers(); this.lift(); this.dye();
+    this.s = scene; this.w = world; this.mat = matte({ vertexColors: true, roughness: .55 }, { key: 'prop' }); this.course = new THREE.Group(); scene.add(this.course); this.gates = []; this.arena = new Arena(this, crowd); this.start(); this.markers(); this.lift(); this.dye();
   }
   mesh(parts, parent = this.s, shadow = true) { const m = new THREE.Mesh(mergeGeometries(parts.map(g => g.index ? g.toNonIndexed() : g)), this.mat); m.castShadow = shadow; m.receiveShadow = true; parent.add(m); return m; }
-  sign(tex, w, h, parent, x, y, z, ry = 0) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), enhance(new THREE.MeshStandardMaterial({ map: tex, roughness: .8, side: THREE.DoubleSide }), { key: 'sign' })); m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = true; m.receiveShadow = true; parent.add(m); return m; }
+  sign(tex, w, h, parent, x, y, z, ry = 0) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), matte({ map: tex, roughness: .8, side: THREE.DoubleSide }, { key: 'sign' })); m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = true; m.receiveShadow = true; parent.add(m); return m; }
   /** lettering that reads the right way round from both sides */
   board(tex, w, h, parent, x, y, z) { const m = this.sign(tex, w, h, parent, x, y, z); m.material.side = THREE.FrontSide; const b = m.clone(); b.rotation.y = Math.PI; b.position.z -= .02; parent.add(b); return [m, b]; }
   /** spectator mesh: vertex alpha says which parts take the jacket colour (0) and which keep their own (1) */
@@ -30,13 +30,14 @@ export class Props {
   }
   openWand(k) { this.wand.rotation.y = -k * 1.9; }
   markers() {
-    const w = this.w, L = [], col = [RED, 0x101214, BLUE], n = []; w.routes.forEach((r, k) => { for (let z = 90; z < 3930; z += 42) for (const s of [-1, 1]) { const x = w.routeX(r, z) + s * (w.routeW(r, z) + 1.5); let clear = true; w.routes.forEach((q, j) => { if (j !== k && Math.abs(x - w.routeX(q, z)) < w.routeW(q, z) + 1) clear = false; }); if (clear) L.push([x, z, k]); } });
-    const g = mergeGeometries([cyl(.028, .032, 1.5, 0, .75, 0, 0xe9ddb8), cyl(.036, .036, .42, 0, 1.55, 0, 0xffffff), cyl(.037, .037, .05, 0, 1.42, 0, 0xf4f4f4)].map(q => q.toNonIndexed())); const m = this.mk = new THREE.InstancedMesh(g, this.mat, L.length), t = M4(), c = new THREE.Color(); L.forEach(([x, z, k], i) => { t.makeRotationZ(((i * 37) % 11 - 5) * .008); t.setPosition(x, w.height(x, z) - .1, z); m.setMatrixAt(i, t); m.setColorAt(i, c.set(col[k])); }); m.castShadow = true; m.frustumCulled = false; this.s.add(m); this.poles = L.map(([x, z], i) => ({ x, z, i, a: 0, v: 0, ax: 0, y: w.height(x, z) - .1, m })).sort((a, b) => a.z - b.z);
+    const w = this.w, L = [], col = [RED, 0x101214, BLUE], n = []; w.routes.forEach((r, k) => { for (let z = 90; z < 3930; z += 24) for (const s of [-1, 1]) { const x = w.routeX(r, z) + s * (w.routeW(r, z) + 1.5); let clear = true; w.routes.forEach((q, j) => { if (j !== k && Math.abs(x - w.routeX(q, z)) < w.routeW(q, z) + 1) clear = false; }); if (clear) L.push([x, z, k]); } });
+    const tube = (y0, y1, c = 0xffffff, r = .036) => { const g = part(new THREE.CylinderGeometry(r, r, y1 - y0, 6, 1, true), 0, (y0 + y1) / 2, 0, c); return g.index ? g.toNonIndexed() : g; }; // banded in the colour of the run and white
+    const g = mergeGeometries([tube(0, .55), tube(.85, 1.15), tube(1.45, 1.76), part(new THREE.CircleGeometry(.036, 6).rotateX(-Math.PI / 2), 0, 1.76, 0, 0xffffff)].map(q => q.index ? q.toNonIndexed() : q)); const m = this.mk = new THREE.InstancedMesh(g, this.mat, L.length), t = M4(), c = new THREE.Color(); L.forEach(([x, z, k], i) => { t.makeRotationZ(((i * 37) % 11 - 5) * .008); t.setPosition(x, w.height(x, z) - .1, z); m.setMatrixAt(i, t); m.setColorAt(i, c.set(col[k])); }); m.castShadow = true; m.frustumCulled = false; this.s.add(m); { const wg = mergeGeometries([tube(.55, .85), tube(1.15, 1.45)]), wm = new THREE.InstancedMesh(wg, this.mat, L.length); wm.instanceMatrix = m.instanceMatrix; wm.castShadow = true; wm.frustumCulled = false; this.s.add(wm); } this.poles = L.map(([x, z], i) => ({ x, z, i, a: 0, v: 0, ax: 0, y: w.height(x, z) - .1, m })).sort((a, b) => a.z - b.z);
   }
   /** blue dye across take-offs, as shapers spray it, with flags either side */
   dye() {
     const w = this.w, P = [], I = [], F = []; for (const r of w.routes) for (const [jx, jz] of r.jumps) { for (const [dz, hw] of [[-.6, 4.2], [-6, 4.6], [-12, 5]]) { const b = P.length / 3, N = 24; for (let i = 0; i <= N; i++) for (const e of [-.09, .09]) { const x = jx + lerp(-hw, hw, i / N), z = jz + dz + e; P.push(x, w.height(x, z) + .02, z); } for (let i = 0; i < N; i++) { const a = b + i * 2; I.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } } for (const s of [-1, 1]) F.push([jx + s * 5.4, jz - .6], [jx + s * 5.6, jz - 12]); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals(); const m = new THREE.Mesh(g, enhance(new THREE.MeshStandardMaterial({ color: 0x2c63b8, transparent: true, opacity: .55, roughness: .8, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8, depthWrite: false }), { key: 'dye' })); m.receiveShadow = true; m.renderOrder = 1; m.frustumCulled = false; this.s.add(m);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals(); const m = new THREE.Mesh(g, matte({ color: 0x2c63b8, transparent: true, opacity: .55, roughness: .8, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8, depthWrite: false }, { key: 'dye' })); m.receiveShadow = true; m.renderOrder = 1; m.frustumCulled = false; this.s.add(m);
     const fg = mergeGeometries([cyl(.02, .024, 1.7, 0, .85, 0, 0xe8e8e8), box(.42, .30, .012, .22, 1.52, 0, ORANGE)].map(q => q.toNonIndexed())), f = new THREE.InstancedMesh(fg, this.mat, F.length), t = M4(); F.forEach(([x, z], i) => { t.makeRotationY(-.3 + (i % 3) * .2); t.setPosition(x, w.height(x, z) - .1, z); f.setMatrixAt(i, t); }); f.castShadow = true; f.frustumCulled = false; this.s.add(f);
   }
   /** fixed-grip quad chair; kept running all day */

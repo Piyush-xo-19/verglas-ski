@@ -9,7 +9,7 @@ export const U = {
   uHaze: { value: new THREE.Vector4(5.5e-5, 1700, 1400, 0) },     // density, base height, scale height, extra uniform fog
   uValley: { value: new THREE.Vector4(6e-3, 1500, 55, 1) },       // valley cloud: density, top, softness, brightness
   uWind: { value: new THREE.Vector2(3, 1) }, uFocus: v3(), uShadowR: { value: 50 },
-  uTrailN: { value: null }, uTrailF: { value: null }, uTrailC: { value: new THREE.Vector4(0, 0, 40, 400) }, uSnowfall: { value: 0 }, uFrame: { value: 0 },
+  uTrailN: { value: null }, uTrailF: { value: null }, uTrailC: { value: new THREE.Vector4(0, 0, 40, 400) }, uSnowfall: { value: 0 }, uFrame: { value: 0 }, uSH: { value: Array.from({ length: 9 }, () => new THREE.Vector3()) },
 };
 
 export const AIR = /* glsl */`
@@ -39,6 +39,14 @@ float bakedSun(vec3 w, float lift) {
   return s * mix(1., texture2D(uTreeShade, uv).r, far * lift);
 }`;
 
+/** Matte ground, trees and props: Lambert with the light of the whole sky from nine numbers, instead of reading a filtered sky picture several times per pixel. */
+const MATTE = /* glsl */`
+uniform vec3 uSH[9]; vec3 skyOn(vec3 n) { return max(uSH[0] + uSH[1] * n.y + uSH[2] * n.z + uSH[3] * n.x + uSH[4] * n.x * n.y + uSH[5] * n.y * n.z + uSH[6] * n.x * n.z + uSH[7] * (3. * n.z * n.z - 1.) + uSH[8] * (n.x * n.x - n.y * n.y), 0.); }`, GLOSS = /* glsl */`
+{ vec3 V_ = normalize(vViewPosition), L_ = directLight.direction, H_ = normalize(L_ + V_); float nl = clamp(dot(normal, L_), 0., 1.), nv = clamp(dot(normal, V_), 0., 1.) + 1e-3, nh = clamp(dot(normal, H_), 0., 1.), vh = 1. - clamp(dot(V_, H_), 0., 1.), a = roughnessFactor * roughnessFactor, a2 = a * a, d = nh * nh * (a2 - 1.) + 1.;
+  if (nl > 0.) reflectedLight.directSpecular += directLight.color * (nl * a2 / (3.14159 * d * d) * .5 / mix(2. * nl * nv, nl + nv, a) * (.04 + .96 * vh * vh * vh * vh * vh));
+  vec4 r_ = roughnessFactor * vec4(-1., -.0275, -.572, .022) + vec4(1., .0425, 1.04, -.04); float q_ = min(r_.x * r_.x, exp2(-9.28 * nv)) * r_.x + r_.y; vec2 f_g = vec2(-1.04, 1.04) * q_ + r_.zw; reflectedLight.indirectSpecular += textureLod(uSkyCube, transpose(mat3(viewMatrix)) * reflect(-V_, normal), roughnessFactor * 9.5).rgb * (.04 * f_g.x + f_g.y); }`;
+export const matte = ({ roughness = .8, ...p }, o = {}) => enhance(new THREE.MeshLambertMaterial(p), { ...o, matte: 1, rough: roughness, key: `m${o.key || ''}${roughness}${o.gloss === 0 ? 'n' : ''}` });
+
 /** patches a built-in material: aerial perspective, baked terrain shadow, optional extra GLSL */
 export function enhance(mat, o = {}) {
   mat.onBeforeCompile = sh => {
@@ -50,14 +58,16 @@ export function enhance(mat, o = {}) {
     if (o.vertBegin) sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', o.vertBegin);
     if (o.vertNormal) sh.vertexShader = sh.vertexShader.replace('#include <beginnormal_vertex>', o.vertNormal);
     let f = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vRel;\n' + AIR + LOCAL + (o.fragPars || ''))
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRel;\n' + AIR + LOCAL + (o.matte ? MATTE : '') + (o.fragPars || ''))
       .replace('#include <fog_fragment>', (o.fragEnd || '') + '\ngl_FragColor.rgb = applyAir(gl_FragColor.rgb, vRel);' + (o.body ? ' gl_FragColor.a = .5;' : ''))
-      .replace('#include <lights_fragment_begin>', `vec3 wPos = vRel + cameraPosition; float sunK = ${o.noBaked ? '1.' : `bakedSun(wPos, ${o.self ? '0.' : '1.'})`};
+      .replace('#include <lights_fragment_begin>', `vec3 wPos = vRel + cameraPosition; float sunK = ${o.sun || 'bakedSun(wPos, 1.)'};
+        ${o.matte ? `float roughnessFactor = ${o.rough.toFixed(3)}; ${o.fragRough || ''}` : ''}
         #include <lights_fragment_begin>
+        ${o.matte ? `reflectedLight.indirectDiffuse += skyOn(transpose(mat3(viewMatrix)) * normal) * diffuseColor.rgb; ${o.gloss === 0 ? '' : GLOSS}` : ''}
         reflectedLight.directDiffuse *= sunK; reflectedLight.directSpecular *= sunK;\n` + (o.fragLight || ''));
     if (o.fragColor) f = f.replace('#include <color_fragment>', '#include <color_fragment>\n' + o.fragColor);
     if (o.fragNormal) f = f.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + o.fragNormal);
-    if (o.fragRough) f = f.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + o.fragRough);
+    if (o.matte) f = f.replace('#include <envmap_fragment>', 'outgoingLight += reflectedLight.directSpecular + reflectedLight.indirectSpecular;'); else if (o.fragRough) f = f.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + o.fragRough);
     sh.fragmentShader = f; if (o.hook) o.hook(sh);
   };
   mat.customProgramCacheKey = () => o.key || 'std';
