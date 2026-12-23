@@ -2,6 +2,35 @@
 import * as THREE from 'three';
 import { Pass, U } from './shared.js';
 const HF = THREE.HalfFloatType;
+
+/** How far every pixel of the skier moved on screen since the last frame. His meshes are drawn once more with the bones of this frame and of the one before;
+    with that the temporal pass can follow a swinging arm as exactly as it follows the mountain, so his outline is as clean as everything else. */
+class Motion {
+  constructor(rig) {
+    this.s = new THREE.Scene(); this.s.matrixWorldAutoUpdate = false; this.L = []; this.B = new Map(); this.cr = { value: new THREE.Matrix4() }; this.pr = { value: new THREE.Matrix4() }; this.cc = { value: new THREE.Vector3() }; this.pc = { value: new THREE.Vector3() }; this.jt = { value: new THREE.Vector2() };
+    const vs = `uniform mat4 cr, pr, pm; uniform vec3 cc, pc; uniform vec2 jt; varying vec3 a, b;
+      #include <skinning_pars_vertex>
+      #ifdef USE_SKINNING
+      uniform highp sampler2D pt; mat4 pbone(const in float i) { int n = textureSize(pt, 0).x, j = int(i) * 4, x = j % n, y = j / n; return mat4(texelFetch(pt, ivec2(x, y), 0), texelFetch(pt, ivec2(x + 1, y), 0), texelFetch(pt, ivec2(x + 2, y), 0), texelFetch(pt, ivec2(x + 3, y), 0)); }
+      #endif
+      void main(){ vec4 p = vec4(position, 1.), q = p;
+      #ifdef USE_SKINNING
+        vec4 v = bindMatrix * p; p = bindMatrixInverse * (getBoneMatrix(skinIndex.x) * v * skinWeight.x + getBoneMatrix(skinIndex.y) * v * skinWeight.y + getBoneMatrix(skinIndex.z) * v * skinWeight.z + getBoneMatrix(skinIndex.w) * v * skinWeight.w);
+        q = bindMatrixInverse * (pbone(skinIndex.x) * v * skinWeight.x + pbone(skinIndex.y) * v * skinWeight.y + pbone(skinIndex.z) * v * skinWeight.z + pbone(skinIndex.w) * v * skinWeight.w); p.w = q.w = 1.;
+      #endif
+        vec4 k = cr * vec4((modelMatrix * p).xyz - cc, 1.), o = pr * vec4((pm * q).xyz - pc, 1.); a = k.xyw; b = o.xyw; k.xy += jt * 2. * k.w; gl_Position = k; }`;
+    const mat = u => new THREE.ShaderMaterial({ vertexShader: vs, fragmentShader: 'varying vec3 a, b; void main(){ gl_FragColor = vec4((a.xy / a.z - b.xy / max(b.z, .01)) * .5, 0., 1.); }', side: THREE.DoubleSide, uniforms: { cr: this.cr, pr: this.pr, cc: this.cc, pc: this.pc, jt: this.jt, pm: { value: new THREE.Matrix4() }, ...u } });
+    const add = (o, m, up) => { m.frustumCulled = false; m.matrixAutoUpdate = false; this.s.add(m); this.L.push({ o, m, up, on: false }); };
+    for (const o of rig.skinned) { const k = o.skeleton; if (!k.boneTexture) k.computeBoneTexture(); let t = this.B.get(k); if (!t) { const d = k.boneTexture; t = new THREE.DataTexture(new Float32Array(d.image.data), d.image.width, d.image.height, d.format, d.type); t.needsUpdate = true; this.B.set(k, t); } const m = new THREE.SkinnedMesh(o.geometry, mat({ pt: { value: t } })); m.bindMode = THREE.DetachedBindMode; m.bind(k, o.bindMatrix); m.bindMatrixInverse.copy(o.bindMatrixInverse); add(o, m, [rig.root]); }
+    for (const g of [rig.ski.l, rig.ski.r, rig.pole.l, rig.pole.r]) for (const o of g.children) add(o, new THREE.Mesh(o.geometry, mat({})), [g]);
+  }
+  render(r, rt, cr, pr, cc, pc, jx, jy) {
+    this.cr.value.copy(cr); this.pr.value.copy(pr); this.cc.value.copy(cc); this.pc.value.copy(pc); this.jt.value.set(jx, jy); for (const l of this.L) { l.m.visible = l.o.visible && l.up.every(q => q.visible); l.m.matrixWorld.copy(l.o.matrixWorld); if (!l.on) l.m.material.uniforms.pm.value.copy(l.o.matrixWorld); l.on = l.m.visible; }
+    const c = r.getClearColor(this._c ||= new THREE.Color()).getHex(), a = r.getClearAlpha(), n = r.shadowMap.autoUpdate; r.shadowMap.autoUpdate = false; r.setClearColor(0xffffff, 1); r.setRenderTarget(rt); r.clear(); r.render(this.s, this.cam ||= new THREE.Camera()); r.setClearColor(c, a); r.shadowMap.autoUpdate = n; this.keep();
+  }
+  /** what was drawn now is the past of the next frame */
+  keep() { for (const l of this.L) l.m.material.uniforms.pm.value.copy(l.m.matrixWorld); for (const [k, t] of this.B) { t.image.data.set(k.boneMatrices); t.needsUpdate = true; } }
+}
 export class Post {
   constructor(r) {
     this.r = r; const T = v => ({ value: v }); this.levels = 5;
@@ -16,7 +45,7 @@ export class Post {
     // Temporal anti-aliasing. Every frame is drawn with a different sub-pixel offset and gathered into a full-resolution history,
     // so edges are as smooth as with many samples per pixel even when the scene itself is drawn smaller than the screen.
     // Scene alpha: 1 = still world, .5 = the skier (his history moves with him), less = spray and snowfall in front, which must not lag.
-    this.taa = new Pass(`uniform sampler2D t, d, h; uniform vec2 ir, or, jit; uniform vec3 vx, vy, vz, dc, df; uniform mat4 pv; uniform float nf, ff, ex, reset;
+    this.taa = new Pass(`uniform sampler2D t, d, h, mo; uniform vec2 ir, or, jit; uniform vec3 vx, vy, vz, dc, df; uniform mat4 pv; uniform float nf, ff, ex, reset;
       vec3 enc(vec3 c) { c *= ex; c /= 1. + max(c.r, max(c.g, c.b)); return vec3(dot(c, vec3(.25, .5, .25)), dot(c, vec3(.5, 0., -.5)), dot(c, vec3(-.25, .5, -.25))); }
       vec3 dec(vec3 y) { vec3 c = max(vec3(y.x + y.y - y.z, y.x + y.z, y.x - y.y - y.z), 0.); return c / max(1. - max(c.r, max(c.g, c.b)), .004) / ex; }
       vec3 past(vec2 uv) { vec2 s = uv * or, c = floor(s - .5) + .5, f = s - c, w0 = f * (-.5 + f * (1. - .5 * f)), w1 = 1. + f * f * (-2.5 + 1.5 * f), w2 = f * (.5 + f * (2. - 1.5 * f)), w3 = f * f * (-.5 + .5 * f), wm = w1 + w2, a = (c - 1.) / or, b = (c + w2 / wm) / or, e = (c + 2.) / or;
@@ -24,18 +53,18 @@ export class Post {
       void main(){ vec2 p = (vUv + jit) * ir; ivec2 c = ivec2(floor(p)), hi = ivec2(ir) - 1; vec3 m1 = vec3(0), m2 = vec3(0), acc = vec3(0), lo = vec3(9), hg = vec3(-9); float W = 0., zn = 1., fa = 1., re = 1.; ivec2 zq = c;
         for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { ivec2 q = clamp(c + ivec2(x, y), ivec2(0), hi); vec4 s = texelFetch(t, q, 0); vec3 k = enc(s.rgb); vec2 o = vec2(q) + .5 - p; float w = exp(-1.9 * dot(o, o)); acc += k * w; W += w; m1 += k; m2 += k * k; lo = min(lo, k); hg = max(hg, k); re = min(re, s.a); if (x * y == 0) { float z = texelFetch(d, q, 0).r; if (z < zn) { zn = z; zq = q; fa = s.a; } } }
         acc /= W; if (reset > .5) { gl_FragColor = vec4(dec(acc), 1.); return; }
-        bool him = abs(fa - .5) < .02; vec2 su = (vec2(zq) + .5) / ir - jit; vec3 P = (vx * (su.x * 2. - 1.) + vy * (su.y * 2. - 1.) + vz) * (nf * ff / (ff - zn * (ff - nf))) + dc; if (him) P -= df; vec4 q = pv * vec4(P, 1.); vec2 v = su - (q.xy / q.w * .5 + .5), hu = vUv - v; float sp = length(v * or);
+        bool him = abs(fa - .5) < .02; vec2 su = (vec2(zq) + .5) / ir - jit; vec3 P = (vx * (su.x * 2. - 1.) + vy * (su.y * 2. - 1.) + vz) * (nf * ff / (ff - zn * (ff - nf))) + dc; if (him) P -= df; vec4 q = pv * vec4(P, 1.); vec2 v = su - (q.xy / q.w * .5 + .5); if (him) { vec2 mv = texelFetch(mo, zq, 0).rg; if (mv.x < .9) v = mv; } vec2 hu = vUv - v; float sp = length(v * or);
         if (hu.x < 0. || hu.y < 0. || hu.x > 1. || hu.y > 1. || q.w < 0.) { gl_FragColor = vec4(dec(acc), 1.); return; }
-        m1 /= 9.; vec3 sg = sqrt(max(m2 / 9. - m1 * m1, 0.)) * (him ? 1. : mix(1.5, 1., clamp(sp * .15, 0., 1.))) + 1e-4, H = clamp(past(hu), lo, hg), dl = H - m1, r = abs(dl / sg); float mx = max(r.x, max(r.y, r.z)); if (mx > 1.) H = m1 + dl / mx;
-        vec2 o = (vec2(c) + .5 - p) * or / ir; float a = mix(.05, .12, exp(-1.4 * dot(o, o))) * (1. + 1.2 * clamp(sp * .08, 0., 1.)), fx = re > .52 ? 1. - re : re > .48 ? 0. : 1. - re * 2.; a = max(a, clamp(fx * 1.6, 0., .9)); if (him) a = max(a, .17);   /* limbs move against the body: trust the past less */ gl_FragColor = vec4(dec(mix(H, acc, a)), 1.); }`,
-      { t: T(null), d: T(null), h: T(null), ir: T(new THREE.Vector2()), or: T(new THREE.Vector2()), jit: T(new THREE.Vector2()), vx: T(new THREE.Vector3()), vy: T(new THREE.Vector3()), vz: T(new THREE.Vector3()), dc: T(new THREE.Vector3()), df: T(new THREE.Vector3()), pv: T(new THREE.Matrix4()), nf: T(.1), ff: T(1000), ex: T(1), reset: T(1) });
+        m1 /= 9.; vec3 sg = sqrt(max(m2 / 9. - m1 * m1, 0.)) * (him ? 1.15 : mix(1.5, 1., clamp(sp * .15, 0., 1.))) + 1e-4, H = clamp(past(hu), lo, hg), dl = H - m1, r = abs(dl / sg); float mx = max(r.x, max(r.y, r.z)); if (mx > 1.) H = m1 + dl / mx;
+        vec2 o = (vec2(c) + .5 - p) * or / ir; float a = mix(.05, .12, exp(-1.4 * dot(o, o))) * (1. + 1.2 * clamp(sp * .08, 0., 1.)), fx = re > .52 ? 1. - re : re > .48 ? 0. : 1. - re * 2.; a = max(a, clamp(fx * 1.6, 0., .9)); gl_FragColor = vec4(dec(mix(H, acc, a)), 1.); }`,
+      { t: T(null), d: T(null), h: T(null), mo: T(null), ir: T(new THREE.Vector2()), or: T(new THREE.Vector2()), jit: T(new THREE.Vector2()), vx: T(new THREE.Vector3()), vy: T(new THREE.Vector3()), vz: T(new THREE.Vector3()), dc: T(new THREE.Vector3()), df: T(new THREE.Vector3()), pv: T(new THREE.Matrix4()), nf: T(.1), ff: T(1000), ex: T(1), reset: T(1) });
     this.pcam = new THREE.Vector3(); this.pfoc = new THREE.Vector3(); this.ppv = new THREE.Matrix4(); this.fi = 0;
     // camera motion blur; the skier rides with the camera, so pixels near him stay sharp
     this.blur = new Pass(`uniform sampler2D t, d; uniform mat4 inv, prev; uniform vec3 cam, foc; uniform float amt, dof, fd; uniform vec2 res; uniform float nf, ff;
       float lin(float z) { return nf * ff / (ff - z * (ff - nf)); }
       void main(){ vec4 c = texture2D(t, vUv); float z = texture2D(d, vUv).r; vec4 w = inv * vec4(vUv * 2. - 1., z * 2. - 1., 1.); w /= w.w;
         if (dof > .001) { float L = lin(z), coc = clamp(abs(1. / fd - 1. / L) * dof * fd * 14., 0., 14.); vec3 a = c.rgb; float n = 1.; for (int i = 1; i < 34; i++) { float r = sqrt(float(i) / 34.), th = float(i) * 2.39996; vec2 o = vec2(cos(th), sin(th)) * r * 14. / res.y * vec2(res.y / res.x, 1.) * (res.y / 900.); float L2 = lin(texture2D(d, vUv + o).r), c2 = clamp(abs(1. / fd - 1. / L2) * dof * fd * 14., 0., 14.); float k = smoothstep(r * 14. - 1.5, r * 14. + 1., L2 < L ? c2 : min(c2, max(coc, .0))); a += min(texture2D(t, vUv + o).rgb, 30.) * k; n += k; } gl_FragColor = vec4(a / n, 1.); return; }
-        vec4 q = prev * vec4(w.xyz, 1.); vec2 v = (vUv - (q.xy / q.w * .5 + .5)) * amt; float nearP = smoothstep(1.2, 2.4, distance(w.xyz, foc)); v *= nearP; float l = length(v); v *= min(1., .022 / max(l, 1e-5)); l = length(v);
+        vec4 q = prev * vec4(w.xyz, 1.); vec2 v = (vUv - (q.xy / q.w * .5 + .5)) * amt; float nearP = smoothstep(1.2, 2.4, distance(w.xyz, foc)); v *= nearP; float l = length(v); v *= min(1., .009 / max(l, 1e-5)); l = length(v);
         if (l * res.x < 1.) { gl_FragColor = c; return; }
         float j = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5; vec3 a = vec3(0); float n = 0.;
         for (int i = 0; i < 9; i++) { vec2 p = vUv + v * ((float(i) + j) / 8. - .5); float z2 = texture2D(d, p).r; vec4 w2 = inv * vec4(p * 2. - 1., z2 * 2. - 1., 1.); w2 /= w2.w; float k = smoothstep(1.0, 1.9, distance(w2.xyz, foc)) + .001; a += texture2D(t, p).rgb * k; n += k; } gl_FragColor = vec4(a / n, 1.); }`,
@@ -58,10 +87,11 @@ export class Post {
     this.lr = [0, 1].map(() => new THREE.WebGLRenderTarget(1, 1, { type: HF, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter })); this.li = 0;
     this.vp = new THREE.Matrix4(); this.pvp = new THREE.Matrix4(); this.sunP = new THREE.Vector4(); this.exposure = 1; this.first = true;
   }
+  track(rig) { this.motion = new Motion(rig); }
   /** w x h: the picture on screen; k: the share of it, per side, that the scene is drawn at */
   size(w, h, k = 1) {
     const iw = Math.max(16, Math.round(w * k)), ih = Math.max(16, Math.round(h * k)); if (this.w === w && this.h === h && this.iw === iw) return; const same = this.w === w && this.h === h; this.iw = iw; this.ih = ih; this.jn = Math.min(32, Math.ceil(8 / (k * k)));
-    this.main?.dispose(); this.main?.depthTexture?.dispose(); this.main = new THREE.WebGLRenderTarget(iw, ih, { type: HF, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthTexture: new THREE.DepthTexture(iw, ih, THREE.UnsignedIntType) }); if (same) return;
+    this.main?.dispose(); this.main?.depthTexture?.dispose(); this.vel?.dispose(); this.vel = new THREE.WebGLRenderTarget(iw, ih, { type: HF, format: THREE.RGFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); this.main = new THREE.WebGLRenderTarget(iw, ih, { type: HF, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthTexture: new THREE.DepthTexture(iw, ih, THREE.UnsignedIntType) }); if (same) return;
     this.w = w; this.h = h; this.first = true; this.mid?.dispose(); this.his?.forEach(x => x.dispose()); this.ch?.forEach(c => c.forEach(x => x.dispose())); this.shR?.dispose(); const rt = (a, b) => new THREE.WebGLRenderTarget(a, b, { type: HF, depthBuffer: false }); this.his = [rt(w, h), rt(w, h)]; this.hi = 0; this.mid = rt(w, h);
     this.ch = [[], []]; for (let i = 1; i <= this.levels; i++) for (const k of [0, 1]) this.ch[k].push(rt(Math.max(2, w >> i), Math.max(2, h >> i))); this.shR = rt(Math.max(2, w >> 2), Math.max(2, h >> 2)); this.shOn = true;
   }
@@ -70,8 +100,9 @@ export class Post {
     // the picture is shifted by part of a pixel, differently every frame
     this.fi = (this.fi + 1) % this.jn; U.uFrame.value = (U.uFrame.value + 1) % 64; const jx = (hal(this.fi + 1, 2) - .5) / this.iw, jy = (hal(this.fi + 1, 3) - .5) / this.ih, e8 = E[8], e9 = E[9]; this.vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); E[8] -= jx * 2; E[9] -= jy * 2;
     r.setRenderTarget(this.main); r.clear(); r.render(scene, cam); r.info.autoReset = false; E[8] = e8; E[9] = e9;
-    const foc = o.body || o.focus, tx = 1 / E[0], ty = 1 / E[5]; a.vx.value.set(W[0], W[1], W[2]).multiplyScalar(tx); a.vy.value.set(W[4], W[5], W[6]).multiplyScalar(ty); a.vz.value.set(-W[8], -W[9], -W[10]); const cp = this._c ||= new THREE.Vector3(); cp.setFromMatrixPosition(cam.matrixWorld); a.dc.value.subVectors(cp, this.pcam); a.df.value.subVectors(foc, this.pfoc); a.pv.value.copy(this.ppv); a.nf.value = cam.near; a.ff.value = cam.far; a.ex.value = o.exposure; a.jit.value.set(jx, jy); a.ir.value.set(this.iw, this.ih); a.or.value.set(this.w, this.h); a.reset.value = cutL ? 1 : 0; a.t.value = this.main.texture; a.d.value = this.main.depthTexture; a.h.value = this.his[this.hi].texture; const now = this.his[this.hi ^= 1]; this.taa.render(r, now);
-    this.pcam.copy(cp); this.pfoc.copy(foc); const R = this._r ||= new THREE.Matrix4(); R.copy(cam.matrixWorldInverse); R.elements[12] = R.elements[13] = R.elements[14] = 0; this.ppv.multiplyMatrices(cam.projectionMatrix, R);
+    const foc = o.body || o.focus, tx = 1 / E[0], ty = 1 / E[5]; a.vx.value.set(W[0], W[1], W[2]).multiplyScalar(tx); a.vy.value.set(W[4], W[5], W[6]).multiplyScalar(ty); a.vz.value.set(-W[8], -W[9], -W[10]); const cp = this._c ||= new THREE.Vector3(); cp.setFromMatrixPosition(cam.matrixWorld); a.dc.value.subVectors(cp, this.pcam); a.df.value.subVectors(foc, this.pfoc); a.pv.value.copy(this.ppv); a.nf.value = cam.near; a.ff.value = cam.far; a.ex.value = o.exposure; a.jit.value.set(jx, jy); a.ir.value.set(this.iw, this.ih); a.or.value.set(this.w, this.h); a.reset.value = cutL ? 1 : 0; a.t.value = this.main.texture; a.d.value = this.main.depthTexture; a.h.value = this.his[this.hi].texture; const R = this._r ||= new THREE.Matrix4(); R.copy(cam.matrixWorldInverse); R.elements[12] = R.elements[13] = R.elements[14] = 0; R.premultiply(cam.projectionMatrix); if (this.motion) this.motion.render(r, this.vel, R, cutL ? R : this.ppv, cp, cutL ? cp : this.pcam, jx, jy); a.mo.value = this.vel.texture;
+    const now = this.his[this.hi ^= 1]; this.taa.render(r, now);
+    this.pcam.copy(cp); this.pfoc.copy(foc); this.ppv.copy(R);
     let pic = now; const am = cutL ? 0 : o.blur; if (am > .01 || o.dof > .001) { b.inv.value.copy(this.vp).invert(); b.prev.value.copy(this.pvp); b.t.value = now.texture; b.d.value = this.main.depthTexture; b.foc.value.copy(o.focus); b.amt.value = am; b.dof.value = o.dof || 0; b.fd.value = o.fd || 4; b.res.value.set(this.w, this.h); b.nf.value = cam.near; b.ff.value = cam.far; this.blur.render(r, this.mid); pic = this.mid; } this.pvp.copy(this.vp);
     const D = this.ch[0], P = this.ch[1], d = this.down.u, u = this.up.u;
     for (let i = 0, s = pic; i < this.levels; s = D[i], i++) { d.t.value = s.texture; d.px.value.set(1 / s.width, 1 / s.height); d.first.value = i ? 0 : 1; this.down.render(r, D[i]); }

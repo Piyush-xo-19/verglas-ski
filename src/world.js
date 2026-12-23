@@ -44,7 +44,7 @@ export class World {
     this.nx = meta.play.nx; this.nz = meta.play.nz; this.h = unpack(p, this.nx, this.nz, meta.play.q, meta.play.base); this.nf = meta.far.n; this.hf = unpack(f, this.nf, this.nf, meta.far.q, meta.far.base);
     const N = this.nx * this.nz; this.mask = new Uint8Array(N * 4); for (let k = 0; k < 4; k++) for (let i = 0, s = k * N; i < N; i++) this.mask[i * 4 + k] = m[s + i];
     const obj = (off, n) => { const u16 = new Uint16Array(o.buffer.slice(off, off + n * 4)), l = []; for (let i = 0; i < n; i++) l.push({ x: u16[i] / 32 - 1024, z: u16[n + i] / 16, t: o[off + n * 4 + i], s: o[off + n * 5 + i] / 64, r: o[off + n * 6 + i] / 255 }); return l; };
-    this.trees = obj(0, meta.trees); this.rocks = obj(meta.trees * 7, meta.rocks);
+    const keep = this.keep || (() => true); this.trees = obj(0, meta.trees).filter(keep); this.rocks = obj(meta.trees * 7, meta.rocks).filter(keep);
     U.uH.value = f32(this.h, this.nx, this.nz); const mt = new THREE.DataTexture(this.mask, this.nx, this.nz, THREE.RGBAFormat); mt.magFilter = mt.minFilter = THREE.LinearFilter; mt.needsUpdate = true; U.uMask.value = mt; U.uFar.value = f32(this.hf, this.nf, this.nf);
     this.noiseTex(); onp?.(.6); this.bakes(); this.terrain(); this.farRange(); this.trails(); onp?.(.8);
   }

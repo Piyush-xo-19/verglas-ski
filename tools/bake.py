@@ -162,7 +162,7 @@ Image.fromarray(np.clip(a, 0, 255).astype('u1')).save(f'{OUT}/Ski_c.jpg', qualit
 
 # ============ hard goods: vertex colour = tint * ambient occlusion
 T_ = dict(Helmet=('1b1d1f', 'Matte'), HelmetLiner=('0b0b0c', 'Fabric'), GoggleFrame=('101112', 'Matte'), Strap=('b8431a', 'Fabric'), Lens=('ffffff', 'Lens'), Gaiter=('262d33', 'Fabric'), Beard=('3a2417', 'Hair'))
-for sd in 'lr': T_.update({f'Glove_{sd}': ('1f1a16', 'Leather'), f'Cuff_{sd}': ('15171a', 'Fabric'), f'WStrap_{sd}': ('b8431a', 'Fabric'), f'Shell_{sd}': ('1a1c1f', 'Plastic'), f'Cuffb_{sd}': ('d8d4ca', 'Plastic'), f'Tongue_{sd}': ('1a1c1f', 'Plastic'), f'Sole_{sd}': ('0c0c0d', 'Matte'), f'Buckle_{sd}': ('9a9ea3', 'Metal')})
+for sd in 'lr': T_.update({f'Glove_{sd}': ('26221e', 'Leather'), f'Guard_{sd}': ('b8431a', 'Leather'), f'Cuff_{sd}': ('1c2228', 'Fabric'), f'WStrap_{sd}': ('b8431a', 'Fabric'), f'Shell_{sd}': ('1a1c1f', 'Plastic'), f'Cuffb_{sd}': ('d8d4ca', 'Plastic'), f'Tongue_{sd}': ('1a1c1f', 'Plastic'), f'Sole_{sd}': ('0c0c0d', 'Matte'), f'Buckle_{sd}': ('9a9ea3', 'Metal')})
 T_.update(Ski=('ffffff', 'Ski'), Binding=('17191b', 'Plastic'), PoleShaft=('b0b4b8', 'Metal'), PoleGrip=('0f1011', 'Matte'), PoleBasket=('b8431a', 'Plastic'))
 mats = dict(Matte=(.55, 0), Fabric=(.92, 0), Lens=(.05, 1), Hair=(.6, 0), Leather=(.62, 0), Plastic=(.32, 0), Metal=(.28, 1))
 MB = {k: material(k, rough=r, metal=m) for k, (r, m) in mats.items()}
@@ -189,8 +189,7 @@ def target(n):
     return 'pelvis'
 grip = {}
 for s in 'lr':
-    Pb = rig.pose.bones; g = lambda b: rig.matrix_world @ Pb[b].head
-    ax = (g('index_01_' + s) - g('pinky_01_' + s)).normalized(); pc = (g('middle_01_' + s) + rig.matrix_world @ Pb['middle_03_' + s].tail) / 2; grip[s] = (pc, ax)
+    pc, ax = map(Vector, info['grip'][s]); grip[s] = (pc, ax)
 act(rig); rig.hide_set(False); bpy.ops.object.mode_set(mode='POSE'); bpy.ops.pose.select_all(action='SELECT'); bpy.ops.pose.armature_apply(selected=False); bpy.ops.object.mode_set(mode='EDIT')
 for b in list(rig.data.edit_bones):
     if b.name not in keep and b.name != 'Root': rig.data.edit_bones.remove(b)
@@ -218,9 +217,9 @@ nk, hd = rb['neck_01'].head_local - off, rb['head'].head_local - off
 def gw(c): t = (c - nk).dot(hd - nk) / (hd - nk).length_squared; a = max(0, min(1, (t + .1) / .35)); b = max(0, min(1, (t - .55) / .5)); return {'spine_03': 1 - a, 'neck_01': a * (1 - b), 'head': a * b}
 rigid(O['Gaiter'], gw)
 for s in 'lr':
-    rigid(O['Glove_' + s], lambda c: {'hand_' + s: 1})
+    rigid(O['Glove_' + s], lambda c: {'hand_' + s: 1}); rigid(O['Guard_' + s], lambda c: {'hand_' + s: 1})
     h_ = rb['hand_' + s].head_local - off; fa = (h_ - (rb['lowerarm_' + s].head_local - off)).normalized()
-    for n in ('Cuff_', 'WStrap_'): rigid(O[n + s], lambda c: (lambda t: {'lowerarm_' + s: 1 - t, 'hand_' + s: t})(max(0, min(1, ((c - h_).dot(fa) + .05) / .05))))
+    for n in ('Cuff_', 'WStrap_'): rigid(O[n + s], lambda c: (lambda t: {'lowerarm_' + s: 1 - t, 'hand_' + s: t})(max(0, min(1, ((c - h_).dot(fa) + .022) / .030))))
     for n in ('Shell_', 'Sole_', ): rigid(O[n + s], lambda c: {'foot_' + s: 1})
     rigid(O['Cuffb_' + s], lambda c: {'calf_' + s: 1}); rigid(O['Tongue_' + s], lambda c: {'calf_' + s: 1})
     az = rb['foot_' + s].head_local.z - off.z; rigid(O['Buckle_' + s], lambda c: {('calf_' if c.z > az + .03 else 'foot_') + s: 1})

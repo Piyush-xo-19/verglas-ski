@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from '../vendor/utils/BufferGeometryUtils.js';
 import { enhance, clamp, lerp } from './shared.js';
+import { Arena } from './arena.js';
 const C = x => new THREE.Color(x), M4 = () => new THREE.Matrix4();
 const box = (w, h, d, x, y, z, c, r) => part(new THREE.BoxGeometry(w, h, d), x, y, z, c, r), cyl = (r0, r1, h, x, y, z, c, r, n = 10) => part(new THREE.CylinderGeometry(r0, r1, h, n), x, y, z, c, r);
 function part(g, x, y, z, c, r) { if (r) g.applyMatrix4(M4().makeRotationFromEuler(new THREE.Euler(...r))); g.translate(x, y, z); const k = C(c), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) k.toArray(a, i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; }
@@ -10,13 +11,15 @@ const ORANGE = 0xd6451f, STEEL = 0x767c82, DARK = 0x15181c, RED = 0xb81f1a, BLUE
 function banner(text, w, h, bg, fg, sub) { const c = document.createElement('canvas'); c.width = 2048; c.height = Math.round(2048 * h / w); const x = c.getContext('2d'); x.fillStyle = bg; x.fillRect(0, 0, c.width, c.height); x.fillStyle = fg; x.textBaseline = 'middle'; x.textAlign = 'center'; const s = c.height * (sub ? .62 : .74); x.font = `600 ${s}px "Barlow Condensed", "Arial Narrow", sans-serif`; try { x.letterSpacing = s * .12 + 'px'; } catch { /* older engines */ } x.fillText(text, c.width / 2 + s * .06, c.height * (sub ? .42 : .54)); if (sub) { x.font = `500 ${s * .28}px "Barlow Condensed", sans-serif`; x.fillText(sub, c.width / 2, c.height * .84); } const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; }
 
 export class Props {
-  constructor(scene, world) {
-    this.s = scene; this.w = world; this.mat = enhance(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .55 }), { key: 'prop' }); this.course = new THREE.Group(); scene.add(this.course); this.gates = []; this.start(); this.markers(); this.lift(); this.dye();
+  constructor(scene, world, crowd) {
+    this.s = scene; this.w = world; this.mat = enhance(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .55 }), { key: 'prop' }); this.course = new THREE.Group(); scene.add(this.course); this.gates = []; this.arena = new Arena(this, crowd); this.start(); this.markers(); this.lift(); this.dye();
   }
   mesh(parts, parent = this.s, shadow = true) { const m = new THREE.Mesh(mergeGeometries(parts.map(g => g.index ? g.toNonIndexed() : g)), this.mat); m.castShadow = shadow; m.receiveShadow = true; parent.add(m); return m; }
   sign(tex, w, h, parent, x, y, z, ry = 0) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), enhance(new THREE.MeshStandardMaterial({ map: tex, roughness: .8, side: THREE.DoubleSide }), { key: 'sign' })); m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = true; m.receiveShadow = true; parent.add(m); return m; }
   /** lettering that reads the right way round from both sides */
   board(tex, w, h, parent, x, y, z) { const m = this.sign(tex, w, h, parent, x, y, z); m.material.side = THREE.FrontSide; const b = m.clone(); b.rotation.y = Math.PI; b.position.z -= .02; parent.add(b); return [m, b]; }
+  /** spectator mesh: vertex alpha says which parts take the jacket colour (0) and which keep their own (1) */
+  static dyed(o) { o.updateWorldMatrix(true, false); const s = o.geometry, n = s.attributes.position.count, g = new THREE.BufferGeometry(), c = s.attributes.color_1 || s.attributes.color, C3 = new Float32Array(n * 3), J = new Float32Array(n); for (let i = 0; i < n; i++) { C3.set([c.getX(i), c.getY(i), c.getZ(i)], i * 3); J[i] = c.itemSize > 3 && c.getW(i) < .5 ? 1 : 0; } g.setAttribute('position', s.attributes.position.clone()); g.setAttribute('normal', s.attributes.normal.clone()); g.setAttribute('color', new THREE.BufferAttribute(C3, 3)); g.setAttribute('aJ', new THREE.BufferAttribute(J, 1)); g.setIndex(s.index.clone()); g.applyMatrix4(o.matrixWorld); return g; }
   /** the hut is a sun trap: in the menus it lets the light onto the skier */
   hutShadow(v) { for (const m of this.hut) m.castShadow = v; }
   start() {
@@ -38,7 +41,7 @@ export class Props {
   }
   /** fixed-grip quad chair; kept running all day */
   static LIFT = { x0: -118, z0: 3890, x1: -150, z1: 420 };
-  static clear(x, z) { const L = Props.LIFT, t = (z - L.z0) / (L.z1 - L.z0); if (t < -.01 || t > 1.01) return false; return Math.abs(x - lerp(L.x0, L.x1, t)) < 7.5; }
+  static clear(x, z) { if (z > 3866 && z < 4090 && Math.abs(x - 6) < (z > 3925 ? 52 : 34)) return true; /* the finish bowl */ const L = Props.LIFT, t = (z - L.z0) / (L.z1 - L.z0); if (t < -.01 || t > 1.01) return false; return Math.abs(x - lerp(L.x0, L.x1, t)) < 7.5; }
   lift() {
     const L = Props.LIFT, w = this.w, N = 32, T = []; for (let i = 0; i <= N; i++) { const t = i / N, x = lerp(L.x0, L.x1, t), z = lerp(L.z0, L.z1, t); T.push({ x, z, y: w.height(x, z) + 11 }); }
     const ok = T.filter((q, i) => i === 0 || i === N || !w.routes.some(r => Math.abs(q.x - w.routeX(r, q.z)) < w.routeW(r, q.z) + 3)); this.tw = ok; const dir = Math.atan2(L.x1 - L.x0, L.z1 - L.z0);
@@ -52,17 +55,12 @@ export class Props {
 
   /** lay out a course. kind: 'gs' | 'dh' | 'free' */
   setCourse(kind, route) {
-    for (const o of [...this.course.children]) { this.course.remove(o); o.traverse(q => q.geometry?.dispose()); } this.gates = []; const w = this.w, r = this.route = w.routes[route], X = z => w.routeX(r, z); this.kind = kind; this.finZ = kind === 'gs' ? 1580 : 3940;
+    for (const o of [...this.course.children]) { this.course.remove(o); o.traverse(q => { if (!q.isInstancedMesh || !q.geometry.userData.keep) q.geometry?.dispose(); q.isInstancedMesh && q.dispose(); }); } this.gates = []; const w = this.w, r = this.route = w.routes[route], X = z => w.routeX(r, z); this.kind = kind; this.finZ = kind === 'gs' ? 1580 : 3940;
     const flag = (x, z, col, wide) => { const h = 1.95, g = new THREE.Group(); g.position.set(x, w.height(x, z) - .12, z); const p = [cyl(.016, .018, h, -wide / 2, h / 2, 0, col), cyl(.016, .018, h, wide / 2, h / 2, 0, col), box(wide - .05, .52, .012, 0, h - .42, 0, col), box(wide - .05, .07, .016, 0, h - .42, 0, 0xf2f2f2)]; this.mesh(p, g); this.course.add(g); return { g, a: 0, v: 0, x, z, ax: 0 }; };
     if (kind === 'gs') { let i = 0; for (let z = 132; z < this.finZ - 34; z += 30 + 2.5 * Math.sin(i * 1.7)) { if (r.jumps.some(j => z > j[1] - 40 && z < j[1] + 60)) continue; const s = i % 2 ? -1 : 1, off = 2.5 + .6 * Math.sin(i * .9), c = i % 2 ? BLUE : RED, x = X(z) + s * off; this.gates.push({ z, x0: x, x1: x + s * 7.5, s, n: i, P: [flag(x, z, c, .72), flag(x + s * 7.5, z, c, .72)] }); i++; } }
     else if (kind === 'dh') { let i = 0; for (let z = 300; z < this.finZ - 120; z += 280) { let zz = z; if (r.jumps.some(j => zz > j[1] - 40 && zz < j[1] + 80)) zz += 90; const hw = w.routeW(r, zz) * .52; this.gates.push({ z: zz, x0: X(zz) - hw, x1: X(zz) + hw, s: 0, n: i, P: [flag(X(zz) - hw, zz, RED, 1.1), flag(X(zz) + hw, zz, RED, 1.1)] }); i++; } }
-    // finish
-    const z = this.finZ, x = X(z), hw = 11, y0 = w.height(x, z), g = new THREE.Group(); g.position.set(x, 0, z); this.course.add(g); this.finX = x; this.finW = hw; const arc = [], N = 40; for (let i = 0; i <= N; i++) { const a = Math.PI * i / N, px = -Math.cos(a) * hw, py = y0 - .8 + Math.pow(Math.sin(a), .62) * 7.6; arc.push(new THREE.Vector3(px, py, 0)); }
-    const tb = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(arc), 72, .72, 14), n = tb.attributes.position.count, col = new Float32Array(n * 3), k1 = C(0x11161c), k2 = C(ORANGE); for (let i = 0; i < n; i++) (Math.floor(tb.attributes.uv.getX(i) * 18) % 6 === 0 ? k2 : k1).toArray(col, i * 3); tb.setAttribute('color', new THREE.BufferAttribute(col, 3)); const am = new THREE.Mesh(tb, this.mat); am.castShadow = am.receiveShadow = true; g.add(am);
-    this.board(this.finT ||= banner('FINISH', 9, 1.25, '#d6451f', '#fff8ee'), 9, 1.25, g, 0, y0 + 5.3, 0); const ln = []; for (let q = -hw + 1; q < hw - 1; q += .5) { const zz = z, xx = x + q; const b = box(.5, .012, .32, q + .25, w.height(xx + .25, zz) + .015, 0, RED); ln.push(b); } this.mesh(ln, g, false);
-    // safety nets funnel the run-out
-    const nt = this.net(), Pn = [], Uv = [], In = []; for (const s of [-1, 1]) { const b = Pn.length / 3; for (let i = 0; i <= 30; i++) { const zz = z - 26 + i * 3.2, xx = X(zz) + s * (hw + 1.2 + Math.max(0, i - 8) * .5) - x, y = w.height(xx + x, zz); Pn.push(xx, y - .1, zz - z, xx, y + 1.75, zz - z); Uv.push(i * 3.2 / 1.8, 0, i * 3.2 / 1.8, 1); if (i) { const a = b + (i - 1) * 2; In.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } } } const ng = new THREE.BufferGeometry(); ng.setAttribute('position', new THREE.Float32BufferAttribute(Pn, 3)); ng.setAttribute('uv', new THREE.Float32BufferAttribute(Uv, 2)); ng.setIndex(In); ng.computeVertexNormals(); const nm = new THREE.Mesh(ng, this.netM ||= enhance(new THREE.MeshStandardMaterial({ map: nt, transparent: true, side: THREE.DoubleSide, roughness: .9 }), { key: 'net' })); g.add(nm);
-    w.solids = [...this.towers, ...[-1, 1].map(s => ({ x: x + s * hw, z, r: .72, y1: y0 + 3, why: 'finish', soft: 2 }))]; w.nets = [-1, 1].map(s => ({ s, z0: z - 26, z1: z + 70, x: q => X(q) + s * (hw + 1.2 + Math.max(0, (q - z + 26) / 3.2 - 8) * .5), y: q => w.height(X(q) + s * (hw + 1.2), q) }));
+    const z = this.finZ, x = X(z), g = new THREE.Group(); g.position.set(x, 0, z); this.course.add(g); this.finX = x; this.finW = 12;
+    w.solids = [...this.towers, ...this.arena.build(g, kind, r, x, z, this.finW)];
   }
   /** racing line through the gates */
   line(z, i, m = 1.15) { const G = this.gates, X = q => this.w.routeX(this.route, q), A = g => g.x0 + g.s * m - X(g.z); while (i < G.length && G[i].z < z) i++; while (i > 0 && G[i - 1].z > z) i--; const a = G[i - 1], b = G[i], t = a && b ? (z - a.z) / (b.z - a.z) : b ? clamp(1 - (b.z - z) / 30, 0, 1) : 1; return X(z) + lerp(a ? A(a) : 0, b ? A(b) : 0, .5 - .5 * Math.cos(t * Math.PI)); }

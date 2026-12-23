@@ -109,7 +109,7 @@ def jt(rp, aw):
 def jp(rp, aw, b):
     a = ax_rest(rp); cuff = aw * sm(a, -.035, -.012); coll = (1 - aw) * sm(rp[:, 2], neckz - .015, neckz + .01)
     hem = .97 * (1 - sm(rp[:, 2], .815, .85)) * (1 - aw); return np.maximum.reduce([cuff, coll, hem])
-def pt(rp, aw): return .020 + .030 * (1 - sm(rp[:, 2], .22, .42)) - .008 * sm(rp[:, 2], .74, .82)
+def pt(rp, aw): return .019 + .015 * (1 - sm(rp[:, 2], .22, .46)) + .006 * np.exp(-((rp[:, 2] - .50) / .09) ** 2) - .008 * sm(rp[:, 2], .74, .82)
 def pp(rp, aw, b): return np.maximum(sm(rp[:, 2], .93, .98), 1 - sm(rp[:, 2], .21, .25))
 garment(pants, pt, .10, pp, 34, .5)
 garment(jacket, jt, .115, jp, 36, .8)
@@ -177,11 +177,11 @@ def skirt(o):
     def sm_(f, it):
         for _ in range(it): f = {v: f[v] * .4 + sum(f[q] for q in nb[v]) / len(nb[v]) * .6 for v in bs}
         return f
-    r0 = sm_({v: info[v][2] for v in bs}, 30); K = 9; prev = {v: v for v in bs}; pe = [tuple(e.verts) for e in ed]; Ln = {v: .150 - .060 * info[v][0] - .010 * abs(info[v][1]) for v in bs}; last = dict(r0); new = []
+    r0 = sm_({v: info[v][2] for v in bs}, 30); K = 9; prev = {v: v for v in bs}; pe = [tuple(e.verts) for e in ed]; Ln = {v: .128 - .034 * info[v][0] - .008 * abs(info[v][1]) for v in bs}; last = dict(r0); new = []
     for k in range(1, K + 1):
         R = {}
         for v in bs:
-            a, b, l = info[v]; d = fr * a + sd * b; o_ = c0 + D * (Ln[v] * k / K); reach = .30 if a > .3 else .45; hit = HIPS.ray_cast(o_ + d * reach, -d, reach); rr = (reach - hit[3]) if hit[0] else 0; lim = .035 + .075 * (1 - max(a, 0)); R[v] = min(max(rr + .017, r0[v] + .004), r0[v] + lim)
+            a, b, l = info[v]; d = fr * a + sd * b; o_ = c0 + D * (Ln[v] * k / K); reach = .30 if a > .3 else .45; hit = HIPS.ray_cast(o_ + d * reach, -d, reach); rr = (reach - hit[3]) if hit[0] else 0; lim = .035 + .050 * (1 - max(a, 0)); R[v] = min(max(rr + .013, r0[v] + .004), r0[v] + lim)
         R = sm_(R, 14); R = {v: max(R[v], last[v] - .004) for v in bs}; last = R; cur = {}
         for v in bs:
             a, b, l = info[v]; t = min(1, k / 3); d = fr * a + sd * b; q = bm.verts.new(c0 + D * (Ln[v] * k / K) + d * (R[v] + .0022 * math.sin(math.atan2(b, a) * 11 + 1.3) * t), prev[v]); q[rl] = prev[v][rl] + Vector((0, 0, -Ln[v] / K)); cur[v] = q; new.append(q)
@@ -396,29 +396,57 @@ for i in range(81):
 bmesh.ops.recalc_face_normals(bm, faces=bm.faces); strap = frombm('Strap', bm)
 for o in (helmet, liner, lens, frame, strap): o.data.transform(HM); o.data.update()
 
-# ---------- gloves
-gl = {}
+# ---------- gloves: padded ski mitts closed round the grip, modelled as one smooth solid (a distance field), so that fingers, thumb and palm flow into each other
+from skimage.measure import marching_cubes
+def smin(a, b, k): h = np.maximum(k - np.abs(a - b), 0) / k; return np.minimum(a, b) - h * h * k * .25
+def cap(p, a, b, ra, rb=None):
+    a, b = np.array(a, float), np.array(b, float); d = b - a; t = np.clip(((p - a) @ d) / (d @ d), 0, 1); rb = ra if rb is None else rb
+    return np.linalg.norm(p - a - t[..., None] * d, axis=-1) - (ra + (rb - ra) * t)
+def rbox(p, c, h, r): q = np.abs(p - np.array(c)) - np.array(h) + r; return np.linalg.norm(np.maximum(q, 0), axis=-1) + np.minimum(q.max(-1), 0) - r
+# hand frame, metres: x = away from the wrist, y = towards the back of the hand, z = up the pole (thumb side); origin = middle of the grip
+GW = (-.095, 0, -.030); FA = np.array((.953, 0, .301))            # wrist, and where the forearm points when the wrist is straight
+def fist(p):
+    d = np.full(p.shape[:-1], 9.)
+    for z, r, s_ in ((.0335, .0132, 1), (.0110, .0136, 1.04), (-.0115, .0132, 1), (-.0325, .0118, .93)):      # index .. little finger
+        q = [(.016 * s_, .0325, z), (.0375 * s_, .0045, z - .001), (.0135, -.0315 * s_, z), (-.0125, -.0285 * s_, z + .001)]
+        f = np.minimum(np.minimum(cap(p, q[0], q[1], r + .0012, r), cap(p, q[1], q[2], r, r - .0006)), cap(p, q[2], q[3], r - .0006, r - .0014)); d = smin(d, f, .0035)
+        m = cap(p, q[0], (-.074, .010, z * .62 - .022), r + .0022, .0165); d = smin(d, m, .010)               # back of the hand
+    d = smin(d, cap(p, (-.076, -.006, -.014), (-.030, -.020, .020), .0195, .0165), .014); d = smin(d, cap(p, (-.076, -.004, -.044), (-.024, -.017, -.030), .017, .0145), .012)
+    th = np.minimum(cap(p, (-.050, -.017, .024), (-.014, -.0335, .0500), .0165, .0148), cap(p, (-.014, -.0335, .0500), (.0165, -.0285, .0570), .0148, .0128)); d = smin(d, th, .008)
+    q = p - np.array(GW); t = q @ FA; w = np.linalg.norm((q - t[..., None] * FA) * np.array((1, 1.18, .94)), axis=-1) - .033; d = smin(d, np.maximum(w, np.abs(t - .0) - .034), .020)
+    return np.maximum(d, .0150 - np.hypot(p[..., 0], p[..., 1]))
+def solid(name, fn, lo, hi, h, faces, M):
+    ax_ = [np.arange(a, b, h) for a, b in zip(lo, hi)]; g_ = np.stack(np.meshgrid(*ax_, indexing='ij'), -1); v, f, _, _ = marching_cubes(fn(g_).astype('f'), 0, spacing=(h,) * 3); v = v + np.array(lo)
+    me = bpy.data.meshes.new(name); w = [M @ Vector(q) for q in v]; f = f if M.to_3x3().determinant() > 0 else f[:, ::-1]; me.from_pydata(w, [], f.tolist()); o = new(name, me); smooth(o, 3, .5)
+    bm = bmesh.new(); bm.from_mesh(me); bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(me); bm.free()
+    if len(me.polygons) > faces: m = o.modifiers.new('d', 'DECIMATE'); m.ratio = faces / len(me.polygons); apply(o, 'd')
+    shade(o); return o
+gl = {}; grips = {}
+CUFF = ((.024, .0335), (.006, .0365), (-.012, .0375), (-.030, .0400), (-.055, .0445), (-.080, .0490), (-.104, .0525), (-.110, .0520), (-.108, .0480), (-.085, .0445))   # gauntlet: along the forearm, radius
+crad = lambda t: np.interp(-t, [-q[0] for q in CUFF[:7]], [q[1] for q in CUFF[:7]])
 for sd, sx in (('l', 1), ('r', -1)):
-    k = (grp == 0) & fm((handw > .5) & (rest[:, 0] * sx > 0) & (along > -.02))
-    g = sub('Glove_' + sd, k); subsurf(g, 1)
-    bm = bmesh.new(); bm.from_mesh(g.data); bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if e.is_boundary], sides=0); bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    bm.normal_update()
-    for v in bm.verts: v.co += v.normal * .0055
-    bm.to_mesh(g.data); bm.free()
-    remesh(g, .0028, 5, 7000)
-    g.vertex_groups.clear()
-    # gauntlet cuff over the sleeve end
-    hb_ = P['hand_' + sd]; fa = (P['lowerarm_' + sd].tail - P['lowerarm_' + sd].head).normalized(); hd = (hb_.tail - hb_.head).normalized()
-    bm = bmesh.new(); rows = []
-    up = Vector((0, 0, 1)); up = (up - fa * up.dot(fa)).normalized(); si = fa.cross(up)
-    for t, rad in ((-.078, .040), (-.080, .046), (-.074, .049), (-.05, .047), (-.03, .043), (-.012, .037), (0, .034), (.012, .034), (.03, .036), (.045, .030)):
-        ax = fa.lerp(hd, min(1, max(0, (t + .02) / .05)))
-        rows.append([bm.verts.new(hb_.head + ax * t + (up * math.cos(a) * 1.08 + si * math.sin(a) * .92) * (rad + .0015 * noise.noise(Vector((math.cos(a) * 3, math.sin(a) * 3, t * 60))) * 1.5)) for a in [i / 40 * 2 * math.pi for i in range(40)]])
-    for a, b in zip(rows, rows[1:]):
-        for i in range(40): bm.faces.new((a[i], b[i], b[(i + 1) % 40], a[(i + 1) % 40]))
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces); cf = frombm('Cuff_' + sd, bm)
-    st = ring(tree(cf), hb_.head + fa * -.012, fa, up, 0, 360, 40, .018, .003, name='WStrap_' + sd)
-    gl[sd] = (g, cf, st)
+    a = (P['index_01_' + sd].head - P['pinky_01_' + sd].head).normalized(); wr = P['hand_' + sd].head.copy(); pc0 = (P['middle_01_' + sd].head + P['middle_03_' + sd].tail) / 2
+    f = pc0 - wr; f = (f - a * f.dot(a)).normalized(); b = a.cross(f); b = b if b.x * sx > 0 else -b; pc = wr - f * GW[0] - a * GW[2]; grips[sd] = ([*pc], [*a])
+    M = Matrix((f, b, a)).transposed().to_4x4(); M.translation = pc
+    g = solid('Glove_' + sd, fist, (-.14, -.062, -.085), (.066, .066, .088), .0021, 9000, M)
+    # moulded guard over the knuckles and the back of the hand
+    def guard(p):
+        q = p.copy(); q[..., 2] = q[..., 2] + .10 * q[..., 0]; r_ = np.minimum(np.abs(((q[..., 0] + .020) / .0105) % 1 - .5) * .0105, .003) * (q[..., 0] < .002)
+        return np.maximum(np.maximum(fist(p) - .0036 + .0011 * np.exp(-(r_ / .0011) ** 2), rbox(q, (-.018, .046, -.001), (.036, .034, .041), .012)), .012 - p[..., 1] - .35 * np.maximum(p[..., 0], 0))
+    gd = solid('Guard_' + sd, guard, (-.07, -.03, -.06), (.05, .07, .06), .0021, 3600, M)
+    fa = (P['lowerarm_' + sd].tail - P['lowerarm_' + sd].head).normalized(); hd = (f * FA[0] + a * FA[2]).normalized(); up = (a - fa * a.dot(fa)).normalized(); si = fa.cross(up); bm = bmesh.new(); rows = []
+    for t, rad in CUFF:
+        x_ = fa.lerp(hd, min(1, max(0, (t + .015) / .035))).normalized(); u_ = (up - x_ * up.dot(x_)).normalized(); v_ = x_.cross(u_)
+        rows.append([bm.verts.new(wr + (fa * t if t < 0 else hd * t) + (u_ * math.cos(q) * 1.05 + v_ * math.sin(q) * .95) * (rad + .0009 * math.sin(q * 3 + t * 90))) for q in [i / 44 * 2 * math.pi for i in range(44)]])
+    for r0_, r1_ in zip(rows, rows[1:]):
+        for i in range(44): bm.faces.new((r0_[i], r1_[i], r1_[(i + 1) % 44], r0_[(i + 1) % 44]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces); cf = frombm('Cuff_' + sd, bm); m = cf.modifiers.new('s', 'SUBSURF'); m.levels = 1; apply(cf, 's'); tr_ = tree(cf)
+    st = join('WStrap_' + sd, [ring(tr_, wr + fa * -.016, fa, up, 0, 360, 48, .022, .0032, name='s'), ring(tr_, wr + fa * -.098, fa, up, 0, 360, 48, .008, .0018, name='s2')]); gl[sd] = (g, gd, cf, st)
+    # the sleeve ends inside the gauntlet
+    bm = bmesh.new(); bm.from_mesh(jacket.data); rl_ = bm.verts.layers.float_vector['restpos']; at = lambda v: (abs(v[rl_].x) - wrist[0]) * ad[0] + (v[rl_].z - wrist[1]) * ad[1]
+    bmesh.ops.delete(bm, geom=[q for q in bm.faces if all(v[rl_].x * sx > .3 and at(v) > -.050 for v in q.verts)], context='FACES'); bm.to_mesh(jacket.data); bm.free()
+    c = coords(jacket); rp = restc(jacket); q = c - np.array(wr); t = q @ np.array(fa); rv = q - t[:, None] * np.array(fa); r_ = np.linalg.norm(rv, axis=1); m_ = (rp[:, 0] * sx > .3) & (t > -.20)
+    lim = crad(np.clip(t, -.104, 0)) - .0055 + .040 * sm(-t, .104, .190); k_ = np.where(m_, np.minimum(1, lim / np.maximum(r_, 1e-5)), 1); setc(jacket, c + rv * (k_ - 1)[:, None])
 
 # ---------- boots
 soles = {}
@@ -555,13 +583,12 @@ for t in random.choices(range(len(tris)), wt, k=11000):
 beardo = frombm('Beard', bm); print('beard faces', len(beardo.data.polygons))
 hum.hide_render = True; hum.hide_set(True)
 import json as J
-info = dict(soles={k: [float(x) for x in v] for k, v in soles.items()}); C.scene['info'] = J.dumps(info); print(info)
+info = dict(soles={k: [float(x) for x in v] for k, v in soles.items()}, grip=grips); C.scene['info'] = J.dumps(info); print(info)
 # preview placement of skis & poles
 for sd in 'lr':
     for o in (skio, bind):
         q = bpy.data.objects.new(f'_{o.name}_{sd}', o.data); C.collection.objects.link(q); x, z, t, h = soles[sd]; q.location = (x, (t + h) / 2, z - .043)
-    kp = (P['index_02_' + sd].head + P['ring_02_' + sd].head + P['hand_' + sd].tail * 0) / 2; ax = (P['index_01_' + sd].head - P['pinky_01_' + sd].head).normalized()
-    pc = (P['middle_01_' + sd].head + P['middle_03_' + sd].tail) / 2
+    pc, ax = map(Vector, grips[sd])
     for o in (shaft, grip, bask):
         q = bpy.data.objects.new(f'_{o.name}_{sd}', o.data); C.collection.objects.link(q); q.matrix_world = Matrix.Translation(pc) @ Vector((0, 0, 1)).rotation_difference(ax).to_matrix().to_4x4()
 for o in (skio, bind, shaft, grip, bask): o.hide_render = True
