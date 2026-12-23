@@ -122,8 +122,8 @@ export class World {
         float pass = abs(fract(cu / 5.2) - .5) * 5.2; s.x += gr * .10 * exp(-pow((pass - 2.45) / .09, 2.)) * mid; float worn = smoothstep(.55, .75, n2.a * .6 + n3.a * .4) * gr; s *= 1. - .35 * worn;
         s += tg_ * 1.15; float tk = clamp(tr_.r * 9., 0., 1.);
         nW_ = normalize(nW_ + vec3(-s.x, 0., -s.y));
-        float rh; vec3 rc = rockCol(vW, nW_, rh); // on the outer walls snow lies across the ledges in gullies, so the strata never read as stripes
-        float gu = texture2D(uNoise, p * mat2(.94, .34, -.34, .94) * vec2(.0036, .0105) + .17).b * .6 + n4.b * .4, mg = mk_.g * mix(1., .30 + 1.0 * smoothstep(.42, .60, gu), smoothstep(380., 480., abs(p.x + 30.)));
+        float rh = 1.; vec3 rc = vec3(.2); // on the outer walls snow lies across the ledges in gullies, so the strata never read as stripes
+        float gu = texture2D(uNoise, p * mat2(.94, .34, -.34, .94) * vec2(.0036, .0105) + .17).b * .6 + n4.b * .4, mg = mk_.g * mix(1., .30 + 1.0 * smoothstep(.42, .60, gu), smoothstep(380., 480., abs(p.x + 30.))); if (mg > .05) rc = rockCol(vW, nW_, rh);   // rock cannot win below that
         rk_ = smoothstep(.42, .60, mg + (rh - 1.) * .34 + (n2.b - .5) * .3 * mg); rk_ *= 1. - smoothstep(.80, .93, nW_.y + (n1.b - .5) * .2);
         vec3 sn = mix(vec3(.905, .925, .950), vec3(.850, .880, .925), gr * .7); sn = mix(sn, vec3(.70, .79, .87), smoothstep(.35, .9, mk_.b) * (.45 + .4 * n2.b)); sn *= 1. - .10 * (n4.b - .5) - .05 * (n2.b - .5) * mid;
         sn = mix(sn, sn * vec3(.90, .94, .985), tk * .55); float lit = smoothstep(.35, .95, mk_.a) * smoothstep(.60, .72, n1.a * .5 + n2.a * .5) * near; sn = mix(sn, vec3(.20, .16, .11), lit * .35);
@@ -138,7 +138,7 @@ export class World {
         reflectedLight.directDiffuse += k * vis * uSunCol * diffuseColor.rgb * .318 * (max(0., (nl + .30) / 1.30) - max(0., nl)) * vec3(.50, .66, .85) * .75;
         reflectedLight.directSpecular *= mix(.55, .8, mk_.b) * k + rk_ * .5; float mu = max(dot(normalize(vRel), uSunDir), 0.); reflectedLight.directSpecular += k * vis * uSunCol * (glint_ * 9. + .05 * pow(mu, 5.) * pow(1. - max(dot(nW_, -normalize(vRel)), 0.), 3.)); }`,
       hook: s => { s.fragmentShader = s.fragmentShader.replace('#include <aomap_fragment>', `float aoT = mix(1., sh_.w, .85); vec2 td; reflectedLight.indirectDiffuse *= aoT * (1. - .30 * clamp(tr_.r * 6., 0., 1.)); reflectedLight.indirectSpecular *= aoT * .5; reflectedLight.indirectDiffuse *= mix(vec3(1.), vec3(.90, .96, 1.06), 1. - rk_);`); } });
-    this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.receiveShadow = true; this.scene.add(this.mesh);
+    this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.receiveShadow = true; this.mesh.renderOrder = 1;   /* near things first: what they hide is never shaded */ this.scene.add(this.mesh);
     // coarse min/max pyramid for culling
     this.mm = []; for (let l = 4; l <= 2048; l *= 2) { const w = 2048 / l, h = 4096 / l, a = new Float32Array(w * h * 2); this.mm.push(a); if (l === 4) { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { let mn = 1e9, mx = -1e9; for (let b = 0; b <= 2; b++) for (let c = 0; c <= 2; c++) { const v = this.h[Math.min(this.nz - 1, j * 2 + b) * this.nx + Math.min(this.nx - 1, i * 2 + c)]; if (v < mn) mn = v; if (v > mx) mx = v; } a[(j * w + i) * 2] = mn - 1; a[(j * w + i) * 2 + 1] = mx + 1; } } else { const q = this.mm[this.mm.length - 2], W = w * 2; for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { let mn = 1e9, mx = -1e9; for (let b = 0; b < 2; b++) for (let c = 0; c < 2; c++) { const k = ((j * 2 + b) * W + i * 2 + c) * 2; mn = Math.min(mn, q[k]); mx = Math.max(mx, q[k + 1]); } a[(j * w + i) * 2] = mn; a[(j * w + i) * 2 + 1] = mx; } } }
     this.fr = new THREE.Frustum(); this.pm = new THREE.Matrix4(); this.box = new THREE.Box3(); this.quality = 1;
@@ -150,7 +150,7 @@ export class World {
     const rec = (l, i, j) => { const s = 4 * 2 ** l, x = PLAY.x0 + i * s, z = j * s, m = this.mm[l], k = (j * (2048 / s) + i) * 2; B.min.set(x, m[k], z); B.max.set(x + s, m[k + 1], z + s); if (!this.fr.intersectsBox(B)) return;
       if (l > 0) { const dx = Math.max(x - cx, 0, cx - x - s), dz = Math.max(z - cz, 0, cz - z - s); if (dx * dx + dz * dz + ch * ch < rg(l - 1) ** 2) { for (let q = 0; q < 4; q++) rec(l - 1, i * 2 + (q & 1), j * 2 + (q >> 1)); return; } }
       if (n < 900) { a[n * 4] = x; a[n * 4 + 1] = z; a[n * 4 + 2] = s / this.seg; a[n * 4 + 3] = rg(l); n++; } };
-    rec(9, 0, 0); rec(9, 0, 1); this.mesh.geometry.instanceCount = n; this.tileA.clearUpdateRanges(); this.tileA.addUpdateRange(0, n * 4); this.tileA.needsUpdate = true; this.tiles = n;
+    rec(9, 0, 0); rec(9, 0, 1); { const o = this.to ||= []; o.length = n; for (let i = 0; i < n; i++) { const h = a[i * 4 + 2] * this.seg / 2; o[i] = { d: (a[i * 4] + h - cx) ** 2 + (a[i * 4 + 1] + h - cz) ** 2, v: a.slice(i * 4, i * 4 + 4) }; } o.sort((p, q) => p.d - q.d); for (let i = 0; i < n; i++) a.set(o[i].v, i * 4); } this.mesh.geometry.instanceCount = n; this.tileA.clearUpdateRanges(); this.tileA.addUpdateRange(0, n * 4); this.tileA.needsUpdate = true; this.tiles = n;
   }
 
   farRange() {
@@ -162,13 +162,13 @@ export class World {
     const m = enhance(new THREE.MeshStandardMaterial({ roughness: .85 }), { key: 'far', noBaked: true, vertPars: 'varying vec3 vW;', vertEnd: 'vW = position;',
       fragPars: `varying vec3 vW; uniform sampler2D uFarN; ${ROCK} vec4 f_; vec3 nW_; float rk_;`,
       fragColor: `{ if (abs(vW.x) < 1016. && vW.z > 6. && vW.z < 4088.) discard; vec2 uv = ((vW.xz - vec2(0., 2048.)) / 64. + ${n / 2}.5) / ${n}.; f_ = texture2D(uFarN, uv); vec4 a = texture2D(uNoise, vW.xz * .0011), b = texture2D(uNoise, vW.xz * .0052), c = texture2D(uNoise, vW.xz * .021);
-        vec2 s = (a.rg - .5) * .9 + (b.rg - .5) * .38 + (c.rg - .5) * .20; vec3 n0 = normalize(vec3(f_.x, sqrt(max(.02, 1. - dot(f_.xy, f_.xy))), f_.y)); float st = 1. - n0.y; nW_ = normalize(n0 + vec3(-s.x, 0., -s.y) * (.18 + 1.2 * st)); float rh; vec3 rc = rockCol(vW * .22, nW_, rh);
+        vec2 s = (a.rg - .5) * .9 + (b.rg - .5) * .38 + (c.rg - .5) * .20; vec3 n0 = normalize(vec3(f_.x, sqrt(max(.02, 1. - dot(f_.xy, f_.xy))), f_.y)); float st = 1. - n0.y; nW_ = normalize(n0 + vec3(-s.x, 0., -s.y) * (.18 + 1.2 * st));
         // snow lies in gullies: noise stretched down the fall line, not blotches
         vec2 tw = pow(abs(n0.xz) + .02, vec2(3.)); tw /= tw.x + tw.y; vec4 g1 = texture2D(uNoise, vec2(vW.z * .0031 + a.r * .25, vW.y * .00062)) * tw.x + texture2D(uNoise, vec2(vW.x * .0031 + a.g * .25, vW.y * .00062)) * tw.y; float g2 = texture2D(uNoise, vec2(vW.z * .0127 + b.r * .2, vW.y * .0034)).b * tw.x + texture2D(uNoise, vec2(vW.x * .0127 + b.g * .2, vW.y * .0034)).b * tw.y;
-        rk_ = smoothstep(.0, .13, .735 - n0.y + (g1.b - .5) * .62 + (g2 - .5) * .30 + (a.b - .5) * .16 - .00007 * (vW.y - 2600.)); float tr = smoothstep(2150., 1750., vW.y + (a.b - .5) * 700. + (b.b - .5) * 300.) * smoothstep(.40, .56, texture2D(uNoise, vW.zx * mat2(.8, .6, -.6, .8) * .0019).a * .45 + b.a * .25 + c.a * .3) * smoothstep(.62, .8, n0.y);
+        rk_ = smoothstep(.0, .13, .735 - n0.y + (g1.b - .5) * .62 + (g2 - .5) * .30 + (a.b - .5) * .16 - .00007 * (vW.y - 2600.)); float rh; vec3 rc = vec3(.2); if (rk_ > .001) rc = rockCol(vW * .22, nW_, rh); float tr = smoothstep(2150., 1750., vW.y + (a.b - .5) * 700. + (b.b - .5) * 300.) * smoothstep(.40, .56, texture2D(uNoise, vW.zx * mat2(.8, .6, -.6, .8) * .0019).a * .45 + b.a * .25 + c.a * .3) * smoothstep(.62, .8, n0.y);
         diffuseColor.rgb = mix(mix(vec3(.90, .925, .95), rc * mix(.55, .95, g1.a), rk_), vec3(.055, .075, .065), tr * .85); }`,
       fragNormal: 'normal = normalize(mat3(viewMatrix) * nW_);', fragLight: 'reflectedLight.directDiffuse *= f_.z; reflectedLight.directSpecular *= f_.z * .3;' });
-    this.far = new THREE.Mesh(g, m); this.far.frustumCulled = false; this.scene.add(this.far);
+    this.far = new THREE.Mesh(g, m); this.far.frustumCulled = false; this.far.renderOrder = 2; this.scene.add(this.far);
     // sea of cloud
     const cg = new THREE.CircleGeometry(23000, 96, 0).rotateX(-Math.PI / 2); const cp = cg.attributes.position; 
     this.sea = new THREE.Mesh(new THREE.PlaneGeometry(47000, 47000, 1, 1).rotateX(-Math.PI / 2).translate(0, 0, 2048), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { ...U }, vertexShader: 'varying vec3 vRel, vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; vRel = w.xyz - cameraPosition; gl_Position = projectionMatrix * viewMatrix * w; }',

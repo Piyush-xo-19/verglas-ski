@@ -51,7 +51,7 @@ export class Sky {
       fragmentShader: `uniform samplerCube uSkyCube; uniform vec3 uSunDir, uSunCol; uniform float uDisc; varying vec3 vD;
         void main(){ vec3 d = normalize(vD); vec3 c = textureLod(uSkyCube, vec3(d.x, max(d.y, .012), d.z), 0.).rgb; float a = acos(clamp(dot(d, uSunDir), -1., 1.));
         c += uSunCol * uDisc * (14. * smoothstep(.0085, .0065, a) + .10 * exp(-a * 26.) + .03 * exp(-a * 7.)); gl_FragColor = vec4(c, 1.); }` }));
-    this.dome.frustumCulled = false; this.dome.renderOrder = -10; scene.add(this.dome);
+    this.dome.frustumCulled = false; this.dome.renderOrder = 3; scene.add(this.dome);
   }
   set(key) {
     const t = this.t = TIMES[key], el = R(t.el), az = R(t.az), st = t.storm || 0;           // azimuth 0 = straight down the hill

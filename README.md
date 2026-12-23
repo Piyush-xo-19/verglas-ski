@@ -16,7 +16,9 @@ python3 -m http.server 8000
 
 Then open `http://localhost:8000`.
 
-A current Chrome, Edge, Firefox or Safari with hardware acceleration is needed. Graphics start on Auto, which lowers the resolution and detail until the game runs smoothly.
+A current Chrome, Edge, Firefox or Safari with hardware acceleration is needed. Graphics start on Auto: while the game loads it times real frames and picks the most detail your graphics card can hold. The picture is shown at the resolution of the screen, capped on very large displays; on slower machines the scene is drawn smaller and rebuilt by temporal anti-aliasing. Motion blur is off unless you turn it on in Settings.
+
+Trees, lift towers, rocks and the finish arch are solid. If you lose the piste, an arrow at the top of the screen points the way back.
 
 ## Controls
 

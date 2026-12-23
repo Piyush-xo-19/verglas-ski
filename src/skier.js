@@ -20,7 +20,7 @@ export class Skier {
   /** i: { steer -1..1 right+, pitch -1..1 (forward+), tuck, brake, jump, grab, push } */
   step(i, dt = STEP) {
     if (this.mode === 'crash') { this.crashT += dt; return; }
-    this.invuln = Math.max(0, this.invuln - dt); this.tuck = damp(this.tuck, i.tuck, 7, dt); this.brake = damp(this.brake, i.brake, 9, dt); this.bal = Math.min(1, this.bal + dt * .34); this.brush = damp(this.brush, 0, 5, dt);
+    this.invuln = Math.max(0, this.invuln - dt); this.tuck = damp(this.tuck, i.tuck * (this.mode === 'air' ? 1 : 1 - .92 * smooth(.35, .85, Math.abs(i.steer))), 8, dt);   /* nobody carves hard from a full tuck: a big lean opens it */ this.brake = damp(this.brake, i.brake, 9, dt); this.bal = Math.min(1, this.bal + dt * .34); this.brush = damp(this.brush, 0, 5, dt);
     this.mode === 'air' ? this.stepAir(i, dt) : this.stepGround(i, dt); this.collide(dt);
     this.speed = this.v.length(); this.top = Math.max(this.top, this.speed); this.dist += this.speed * dt; this.impact = damp(this.impact, 0, 6, dt); this.plant = Math.max(0, this.plant - dt);
     if (!Number.isFinite(this.c.x + this.v.x)) this.reset(0, 40, 0);
@@ -41,14 +41,16 @@ export class Skier {
 
     // ---- steering: the rider commands an inclination, the skis have to earn the turn
     const f = this.fw, l = this.lf, vt = this.t2.copy(v).addScaledVector(n, -dd), s = vt.length(); const psiV = s > .6 ? Math.atan2(vt.x, vt.z) : this.yaw, gN = Math.max(2, N / MASS);
-    const steer = Math.sign(i.steer) * Math.pow(Math.abs(i.steer), 1.35), lim = lerp(.30, 1.04, smooth(2.5, 17, s)) * lerp(1, .58, this.tuck) * lerp(1, .8, powder); this.phiC = steer * lim;
-    const wn = lerp(7.2, 5.4, smooth(10, 32, s)); this.phiV += ((this.phiC - this.phi) * wn * wn - 2 * .92 * wn * this.phiV) * dt; const p0 = this.phi; this.phi += this.phiV * dt; if (p0 * this.phi < 0 && Math.abs(this.phiC) > .35 && s > 4) { this.plant = .42; this.plantSide = this.phiC > 0 ? -1 : 1; this.emit('plant'); }
+    const steer = Math.sign(i.steer) * Math.pow(Math.abs(i.steer), 1.2), lim = lerp(.36, 1.17, smooth(2, 13, s)) * lerp(1, .62, this.tuck) * lerp(1, .92, powder);   // 65 degrees over at full stick, as in a World Cup turn
+    this.phiC = steer * lim;
+    const wn = lerp(10.5, 9.5, smooth(10, 32, s)); this.phiV += ((this.phiC - this.phi) * wn * wn - 2 * .92 * wn * this.phiV) * dt; const p0 = this.phi; this.phi += this.phiV * dt; if (p0 * this.phi < 0 && Math.abs(this.phiC) > .35 && s > 4) { this.plant = .42; this.plantSide = this.phiC > 0 ? -1 : 1; this.emit('plant'); }
     if (Math.abs(this.phi) > .15) this.turnSide = Math.sign(this.phi);
     const eg = this.edge = clamp(this.phi * 1.12 + Math.sign(this.phi) * .20 * smooth(.05, .4, Math.abs(this.phi)), -1.25, 1.25), se = Math.abs(Math.sin(eg));
-    let grip = (.42 + 1.95 * se) * lerp(1, .52, ice) * lerp(1, .80, powder); const b0 = lerp(.055, .13, powder), bet = this.beta = s > .6 ? wrap(this.yaw - psiV) : 0;
+    let grip = (.42 + 2.15 * Math.max(se, Math.abs(Math.sin(this.phiC)) * .7 * smooth(.02, .2, Math.abs(this.phi)) * (this.phi * this.phiC > 0 ? 1 : 0))) * lerp(1, .52, ice) * lerp(1, .80, powder); const b0 = lerp(.055, .13, powder), bet = this.beta = s > .6 ? wrap(this.yaw - psiV) : 0;
     this.wedge = damp(this.wedge, this.brake * (1 - smooth(6, 9.5, s)), 8, dt); const hock = this.brake * smooth(6, 9.5, s); this.hock = damp(this.hock || 0, hock, 9, dt);
     // slip angle the rider holds: just enough for the turn, or skis thrown sideways to stop
-    const want = clamp(Math.tan(this.phi) * (N > 60 ? 1 : 0) / grip, -.965, .965); let bT = -b0 * Math.atanh(want); if (hock > .02) { const sd = Math.abs(i.steer) > .25 ? Math.sign(i.steer) : this.turnSide; bT = lerp(bT, -sd * 1.28, hock); }
+    const lead = this.phi + clamp(this.phiC - this.phi, -.5, .5) * .75;   // the feet turn first, the body falls in after them
+    const want = clamp(Math.tan(lead) * (N > 60 ? 1 : 0) / grip, -.965, .965); let bT = -b0 * Math.atanh(want); if (hock > .02) { const sd = Math.abs(i.steer) > .25 ? Math.sign(i.steer) : this.turnSide; bT = lerp(bT, -sd * 1.28, hock); }
     const path = s > 1.5 ? clamp(-(gN * Math.tan(this.phi)) / Math.max(s, 3), -2.6, 2.6) : 0; let wT = s > 1.5 ? path * (1 - hock) + clamp((bT - bet) * lerp(11, 8, hock), -4.2, 4.2) : -steer * 1.7; if (s < 5) wT = lerp(-steer * 1.7, wT, smooth(1.2, 5, s));
     if (N < 40) wT = this.yawRate; const aMax = lerp(34, 22, smooth(5, 25, s)); this.yawRate += clamp(wT - this.yawRate, -aMax * dt, aMax * dt); this.yaw = wrap(this.yaw + this.yawRate * dt);
     // side force from edges; past ~20 deg of slip the edge ploughs instead of holding
@@ -100,14 +102,25 @@ export class Skier {
     if (long) this.bal -= clamp((tilt - .22) * .9, 0, .5) + clamp((as - .35) * .8, 0, .5) + smooth(7.5, 11.5, vn) * .5; if (this.bal <= 0) return this.crash('balance'); if (long || vn > 2) this.emit('land', e); this.air = 0;
   }
   lfDot() { const up = this.t2.set(0, 1, 0).applyQuaternion(this.q); this.basis(); return up.dot(this.lf); }
+  /** trunks, lift towers and rocks are solid; branches are a thick, springy mass that grabs harder towards the trunk */
   collide(dt) {
-    const c = this.c; if (!this.f) return; const s = this.speed, y = c.y; let near = 9;
-    this.f.query(c.x, c.z, 5, 'T', t => { const dx = c.x - t.x, dz = c.z - t.z, r = Math.hypot(dx, dz), up = y - t.y; if (up > t.h || up < -1.5) return; near = Math.min(near, r); const R = t.rad + .33;
-      if (r < R && !this.invuln) { const nx = dx / (r || 1), nz = dz / (r || 1), vn = -(this.v.x * nx + this.v.z * nz); c.x = t.x + nx * R; c.z = t.z + nz * R; if (vn > 0) { this.v.x += nx * vn * 1.15; this.v.z += nz * vn * 1.15; } if (vn > 4.2) { this.emit('hit', { t, vn }); this.crash('tree'); } else if (vn > .5) { this.bal -= vn * .12; this.emit('bump', vn); } }
-      else { const cr = t.h * .19 * clamp(1 - (up + .3) / t.h, 0, 1) * smooth(.3, 1.6, up + .8); if (r < cr * .8 && s > 2) { this.v.multiplyScalar(1 - dt * 1.1); this.bal -= dt * .55; if (this.brush < .3) this.emit('brush', t); this.brush = 1; } } });
-    this.f.query(c.x, c.z, 6, 'R', o => { const dx = c.x - o.x, dy = (y - .75) - o.y, dz = c.z - o.z, r = Math.hypot(dx, dy * 1.15, dz), R = o.rad * .92 + .16; if (r < R && !this.invuln) { const nx = dx / r, ny = dy / r, nz = dz / r, vn = -(this.v.x * nx + this.v.y * ny + this.v.z * nz); c.x += nx * (R - r); c.y += ny * (R - r); c.z += nz * (R - r); if (vn > 0) { this.v.x += nx * vn; this.v.y += ny * vn; this.v.z += nz * vn; } if (vn > 5) this.crash('rock'); else if (vn > .5) { this.bal -= vn * .1; this.emit('bump', vn); } } });
-    if (near < 1.9 && near > .5 && s > 13 && !this.nm) { this.nm = 1; this.emit('near', { d: near, s }); } if (near > 4) this.nm = 0;
+    const c = this.c, v = this.v; if (!this.f) return; const s = this.speed, y = c.y; let near = 9;
+    this.f.query(c.x, c.z, 7, 'T', t => {
+      if (this.mode === 'crash') return; const dx = c.x - t.x, dz = c.z - t.z, r = Math.hypot(dx, dz), up = y - t.y; if (up > t.h || up < -1.5) return; const cr = t.cr * clamp(1 - Math.max(0, up - 1) / t.h, 0, 1) + .25; near = Math.min(near, r - cr); if (this.invuln) return;
+      if (r < t.rad + .33) return this.strike(dx, dz, r, t.rad + .33, 'tree', t);
+      const k = smooth(cr, cr * .5, r); if (k > 0 && s > 1) { v.multiplyScalar(Math.exp(-dt * k * (1.2 + .30 * s))); this.bal -= dt * k * s * .55 * smooth(3, 8, s); if (this.brush < .3) this.emit('brush', t); this.brush = 1; if (this.bal <= 0) { this.emit('hit', { t, vn: s * .5, why: 'tree' }); this.crash('tree'); } }
+    });
+    if (this.mode === 'crash') return;
+    for (const o of this.w.solids || []) { const dz = c.z - o.z; if (dz > 3 || dz < -3) continue; const dx = c.x - o.x, r = Math.hypot(dx, dz); if (r < o.r + .33 && y - .85 < o.y1 && !this.invuln) { this.strike(dx, dz, r, o.r + .33, o.why, null, o.soft); if (this.mode === 'crash') return; } }
+    for (const o of this.w.nets || []) { if (c.z < o.z0 || c.z > o.z1 || y - .8 > o.y(c.z) + 1.75) continue; const e = (c.x - o.x(c.z)) * o.s, vn = v.x * o.s; if (Math.abs(e) < .4 && e * vn < 0) { if (Math.abs(vn) > 9) return this.crash('net'); v.x *= -.2; v.z *= .9; c.x = o.x(c.z) + o.s * Math.sign(e || -vn) * .4; this.bal -= Math.abs(vn) * .06; this.emit('bump', Math.abs(vn)); } }
+    this.f.query(c.x, c.z, 6, 'R', o => { const dx = c.x - o.x, dy = (y - .75) - o.y, dz = c.z - o.z, r = Math.hypot(dx, dy * 1.15, dz), R = o.rad * .92 + .16; if (r < R && !this.invuln) { const nx = dx / r, ny = dy / r, nz = dz / r, vn = -(v.x * nx + v.y * ny + v.z * nz); c.x += nx * (R - r); c.y += ny * (R - r); c.z += nz * (R - r); if (vn > 5) return this.crash('rock'); if (vn > 0) { v.x += nx * vn; v.y += ny * vn; v.z += nz * vn; } if (vn > .5) { this.bal -= vn * .1; this.emit('bump', vn); } } });
+    if (near < 1.1 && near > -.5 && s > 13 && !this.nm && this.mode !== 'crash') { this.nm = 1; this.emit('near', { d: near, s }); } if (near > 2) this.nm = 0;
     if (Math.abs(c.x) > 960 || c.z > 4075 || c.z < 12) { this.off += dt; } else this.off = 0;
+  }
+  /** something upright and solid: a slow touch glances off, a fast one hands the body over to the ragdoll with all its speed, so that it hits and wraps for real */
+  strike(dx, dz, r, R, why, t, soft = 0) {
+    const nx = dx / (r || 1), nz = dz / (r || 1), v = this.v, vn = -(v.x * nx + v.z * nz); this.c.x += nx * (R - r); this.c.z += nz * (R - r); if (vn <= 0) return; if (vn > 4.2 + soft) { this.emit('hit', { t, vn, why }); return this.crash(why); }
+    v.x += nx * vn * 1.15; v.z += nz * vn * 1.15; if (vn > .5) { this.bal -= vn * .12; this.emit('bump', vn); }
   }
   crash(why) { if (this.mode === 'crash') return; if (this.mode === 'ground') { this.basis(); const l = this.lf.clone(), u = this.n.clone().addScaledVector(l, -Math.sin(this.phi)).normalize(), z = this.fw.clone().addScaledVector(u, -this.fw.dot(u)).normalize(); this.q.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(u, z), u, z)); } this.mode = 'crash'; this.crashT = 0; this.why = why; this.emit('crash', { why, speed: this.speed }); }
 }
