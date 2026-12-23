@@ -122,7 +122,9 @@ export class World {
         float pass = abs(fract(cu / 5.2) - .5) * 5.2; s.x += gr * .10 * exp(-pow((pass - 2.45) / .09, 2.)) * mid; float worn = smoothstep(.55, .75, n2.a * .6 + n3.a * .4) * gr; s *= 1. - .35 * worn;
         s += tg_ * 1.15; float tk = clamp(tr_.r * 9., 0., 1.);
         nW_ = normalize(nW_ + vec3(-s.x, 0., -s.y));
-        float rh; vec3 rc = rockCol(vW, nW_, rh); rk_ = smoothstep(.42, .60, mk_.g + (rh - 1.) * .34 + (n2.b - .5) * .3 * mk_.g); rk_ *= 1. - smoothstep(.80, .93, nW_.y + (n1.b - .5) * .2);
+        float rh; vec3 rc = rockCol(vW, nW_, rh); // on the outer walls snow lies across the ledges in gullies, so the strata never read as stripes
+        float gu = texture2D(uNoise, p * mat2(.94, .34, -.34, .94) * vec2(.0036, .0105) + .17).b * .6 + n4.b * .4, mg = mk_.g * mix(1., .30 + 1.0 * smoothstep(.42, .60, gu), smoothstep(380., 480., abs(p.x + 30.)));
+        rk_ = smoothstep(.42, .60, mg + (rh - 1.) * .34 + (n2.b - .5) * .3 * mg); rk_ *= 1. - smoothstep(.80, .93, nW_.y + (n1.b - .5) * .2);
         vec3 sn = mix(vec3(.905, .925, .950), vec3(.850, .880, .925), gr * .7); sn = mix(sn, vec3(.70, .79, .87), smoothstep(.35, .9, mk_.b) * (.45 + .4 * n2.b)); sn *= 1. - .10 * (n4.b - .5) - .05 * (n2.b - .5) * mid;
         sn = mix(sn, sn * vec3(.90, .94, .985), tk * .55); float lit = smoothstep(.35, .95, mk_.a) * smoothstep(.60, .72, n1.a * .5 + n2.a * .5) * near; sn = mix(sn, vec3(.20, .16, .11), lit * .35);
         diffuseColor.rgb = mix(sn, rc, rk_);
