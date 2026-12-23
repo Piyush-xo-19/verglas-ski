@@ -117,10 +117,10 @@ export class Skier {
     if (near < 1.1 && near > -.5 && s > 13 && !this.nm && this.mode !== 'crash') { this.nm = 1; this.emit('near', { d: near, s }); } if (near > 2) this.nm = 0;
     if (Math.abs(c.x) > 960 || c.z > 4075 || c.z < 12) { this.off += dt; } else this.off = 0;
   }
-  /** something upright and solid: a slow touch glances off, a fast one hands the body over to the ragdoll with all its speed, so that it hits and wraps for real */
+  /** something upright and solid: a slow touch glances off and shuffles round it, a fast one hands the body over to the ragdoll with all its speed, so that it hits and wraps for real */
   strike(dx, dz, r, R, why, t, soft = 0) {
     const nx = dx / (r || 1), nz = dz / (r || 1), v = this.v, vn = -(v.x * nx + v.z * nz); this.c.x += nx * (R - r); this.c.z += nz * (R - r); if (vn <= 0) return; if (vn > 4.2 + soft) { this.emit('hit', { t, vn, why }); return this.crash(why); }
-    v.x += nx * vn * 1.15; v.z += nz * vn * 1.15; if (vn > .5) { this.bal -= vn * .12; this.emit('bump', vn); }
+    v.x += nx * vn * 1.15; v.z += nz * vn * 1.15; if (this.speed < 2 && nz < .2) { const q = nx < 0 ? -1 : 1; this.c.x -= nz * q * .003; this.c.z += nx * q * .003; } if (vn > .5) { this.bal -= vn * .12; this.emit('bump', vn); }
   }
   crash(why) { if (this.mode === 'crash') return; if (this.mode === 'ground') { this.basis(); const l = this.lf.clone(), u = this.n.clone().addScaledVector(l, -Math.sin(this.phi)).normalize(), z = this.fw.clone().addScaledVector(u, -this.fw.dot(u)).normalize(); this.q.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(u, z), u, z)); } this.mode = 'crash'; this.crashT = 0; this.why = why; this.emit('crash', { why, speed: this.speed }); }
 }

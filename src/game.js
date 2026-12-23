@@ -46,7 +46,7 @@ export class Game {
     if (st === 'menu') { idle = 1; this.ui.nav(I); }
     else if (st === 'pause') { this.ui.nav(I); if (I.take('pause')) this.resume(); return this.draw(0); }
     else if (st === 'count') { idle = clamp(this.count / 2, .2, 1); this.count -= dt; const k = Math.ceil(this.count); if (k < this.lastBeep && k <= 3) { this.lastBeep = k; this.audio.beep(k <= 0); this.ui.count(k > 0 ? k : 'Go'); if (k <= 0) { this.state = 'run'; I.rumble(.3, .6, 160); this.kick = 1; } } if (I.take('pause')) this.pause(); }
-    else if (st === 'run') { inp = i; step = 1; if (I.take('pause')) return this.pause(); if (I.take('cam')) this.nextCam(); if (I.take('restart')) return this.begin(); if (s.mode === 'crash') { inp = this.zero; this.crashT += dt; if ((this.crashT > 1.1 && I.take('ok')) || this.crashT > 4.2) this.respawn(); } else I.take('ok'); }
+    else if (st === 'run') { inp = i; step = 1; if (I.take('pause')) return this.pause(); if (I.take('cam')) this.nextCam(); if (I.take('restart')) return this.begin(); if (s.mode === 'crash') { inp = this.zero; this.crashT += dt; if (s.c.z > this.props.finZ && Math.abs(s.c.x - this.props.finX) < this.props.finW + 1) this.finish(); /* over the line counts, on skis or not */ else if ((this.crashT > 1.1 && I.take('ok')) || this.crashT > 4.2) this.respawn(); } else I.take('ok'); }
     else if (st === 'finish') { step = 1; this.finT += dt; inp = this.finI ||= { ...this.zero }; inp.brake = s.speed > .8 ? 1 : 0; const back = this.props.finX - s.c.x; inp.steer = s.speed > 9 ? 0 : 0; if (this.finT > 2.6 && !this.shown) { this.shown = 1; this.results(); } if (this.shown) this.ui.nav(I); }
     else if (st === 'replay') { this.replayTick(dt, I); }
     // simulation
@@ -76,7 +76,7 @@ export class Game {
     G.t = s.mode === 'crash' ? 0 : clamp(G.t + (lost ? dt : off < -1 ? -dt * 2 : 0), 0, 1); if (G.t > .5) G.on = true; else if (G.t <= 0) G.on = false; const c = this._w ||= V(); this.cam.getWorldDirection(c); const a = -wrap(to - Math.atan2(c.x, c.z)); G.a = G.on ? G.a + wrap(a - G.a) * (1 - Math.exp(-9 * dt)) : a; G.d = Math.max(0, off); G.gate = !!g && off < 6; G.end = end; if (end) G.d = Math.max(0, this.props.finZ - z);
   }
   respawn(edge) {
-    const s = this.sk, w = this.world, r = w.routes[this.sel.route]; let p = this.safe2 || this.safe || { x: 0, z: 50, yaw: 0 }; if (edge) { const z = clamp(s.c.z, 60, this.props.finZ - 60); p = { x: w.routeX(r, z), z, yaw: 0 }; } const yaw = clamp(p.yaw, -.9, .9); this.rec.ev.push({ k: this.rec.n, p: [p.x, p.z, yaw, 2.5] }); this.put([p.x, p.z, yaw, 2.5]); this.safe = this.safe2 = null; this.flash(); this.input.clear();
+    const s = this.sk, w = this.world, r = w.routes[this.sel.route]; let p = this.safe2 || this.safe; if (edge || !p) { const z = clamp(s.c.z - (edge ? 0 : 6), 50, this.props.finZ - 60); p = { x: w.routeX(r, z), z, yaw: 0 }; } const F = this.props; if (p.z > F.finZ - 45) { const z = F.finZ - 45; p = { x: w.routeX(r, z), z, yaw: Math.atan2(F.finX - w.routeX(r, z), 45) }; } const yaw = clamp(p.yaw, -.9, .9); this.rec.ev.push({ k: this.rec.n, p: [p.x, p.z, yaw, 2.5] }); this.put([p.x, p.z, yaw, 2.5]); this.safe = this.safe2 = null; this.flash(); this.input.clear();
   }
   put(p) { const s = this.sk; s.reset(...p); s.top = this.run?.top || 0; this.rig.rag = null; this.rig.fr = null; this.C.snap(); this.fx.tr = {}; this.slow = 1; }
   finish() {
