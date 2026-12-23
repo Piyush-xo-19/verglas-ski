@@ -55,7 +55,7 @@ export class Skier {
     const ab = Math.abs(bet), ab2 = ab > Math.PI / 2 ? Math.PI - ab : ab; const plough = lerp(lerp(.66, .30, ice), .88, powder); grip = lerp(grip, plough, smooth(.22, .75, ab2)); const vl = vt.dot(l), vf = vt.dot(f);
     let Fl = 0; if (s > .05) { const sl = clamp(vl / Math.max(s, 1.2), -1, 1); Fl = -N * grip * Math.tanh(Math.asin(sl) / b0); const stop = Math.abs(vl) * MASS / dt * .6; Fl = clamp(Fl, -stop, stop); } 
     if (this.wedge > .02 || s < 1.2) { const hold = -vl * MASS / dt * .35, mx = N * .9; Fl = lerp(Fl, clamp(hold, -mx, mx), Math.max(this.wedge, 1 - smooth(.4, 1.2, s))); }
-    const mu = lerp(lerp(.042, .026, ice), .072, powder) + .030 * se * se + this.wedge * lerp(.34, .2, ice) + (m.rock > .55 ? .45 : 0); let Ff = -Math.sign(vf) * Math.min(N * mu, Math.abs(vf) * MASS / dt) - .30 * powder * vf * Math.abs(vf) * (N > 40 ? 1 : 0);
+    const mu = lerp(lerp(.042, .026, ice), .072, powder) + .048 * se * se + this.wedge * lerp(.34, .2, ice) + (m.rock > .55 ? .45 : 0); let Ff = -Math.sign(vf) * Math.min(N * mu, Math.abs(vf) * MASS / dt) - .30 * powder * vf * Math.abs(vf) * (N > 40 ? 1 : 0);
     if (i.push && s < 6.5 && !this.brake) { this.pushPh = ((this.pushPh || 0) + dt * 1.05) % 1; Ff += this.pushPh > .28 && this.pushPh < .72 ? 330 * (1 - s / 7) : 0; this.pushing = 1; } else this.pushing = damp(this.pushing || 0, 0, 6, dt);
     this.acc.addScaledVector(l, Fl / MASS).addScaledVector(f, Ff / MASS); this.drag(lerp(lerp(.46, .20, this.tuck), .62, Math.max(this.brake, .6 * (this.load > .5 ? 0 : 0))), dt); this.side = Fl / MASS; this.skid = Math.sin(ab2) * s * (N > 60 ? 1 : 0); this.gf = damp(this.gf, Math.hypot(N, Fl) / (MASS * G), 14, dt);
     v.addScaledVector(this.acc, dt); c.addScaledVector(v, dt); this.air = 0;

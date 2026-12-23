@@ -27,7 +27,7 @@ export class Cam {
     this.shift = F ? 0 : damp(this.shift, clamp(s.phi || 0, -1, 1) * (far ? .9 : .62), 2.4, dt); const rx = -d.z, rz = d.x;                          // slides to the outside of the turn, so the body line reads
     const p = gp.set(f.x - d.x * this.dist * cp - rx * this.shift, y - sn * this.dist + H, f.z - d.z * this.dist * cp - rz * this.shift); this.ground(p, .62);
     if (F) this.pos.copy(p); else { const k = 1 - Math.exp(-26 * dt); this.pos.lerp(p, k); this.pos.y = p.y; } this.avoid(this.pos, f);
-    const la = lerp(1.2, 5.5, smooth(4, 30, sp)) * (crash ? 0 : 1) * (Math.abs(this.free[0]) > .8 ? 0 : 1), t = v3(f.x + d.x * la, y + .22 + sn * la + this.air * -.35, f.z + d.z * la); if (F) this.tgt.copy(t); else this.tgt.lerp(t, 1 - Math.exp(-18 * dt));
+    const la = lerp(1.0, 3.6, smooth(4, 30, sp)) * (crash ? 0 : 1) * (Math.abs(this.free[0]) > .8 ? 0 : 1), t = v3(f.x + d.x * la, y + .06 + sn * la + this.air * -.30, f.z + d.z * la); if (F) this.tgt.copy(t); else this.tgt.lerp(t, 1 - Math.exp(-18 * dt));
     this.roll = damp(this.roll, clamp(s.phi || 0, -1, 1) * -.085 * (inAir ? 0 : 1), 4, dt); this.fov = F ? 58 : damp(this.fov, lerp(56, far ? 74 : 82, smooth(6, 40, sp)) + this.air * 4 + s.tuck * 3, 2.4, dt);
     const sh = (.0045 * smooth(12, 38, sp) * (inAir ? .25 : 1) + .010 * smooth(2, 9, s.skid || 0) + this.shake * .06); c.position.copy(this.pos); c.up.copy(Y); c.lookAt(this.tgt); c.rotateZ(this.roll + this.n(23) * sh * .7); c.rotateX(this.n(31) * sh); c.rotateY(this.n(27) * sh); c.fov = this.fov; this.fd = this.dist;
   }

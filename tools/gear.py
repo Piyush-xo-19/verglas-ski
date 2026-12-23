@@ -116,11 +116,13 @@ garment(jacket, jt, .115, jp, 36, .8)
 for o in (jacket, pants): smooth(o, 1, .35)
 # trousers disappear under the jacket: trim them and tuck the overlap in
 bm = bmesh.new(); bm.from_mesh(pants.data); rl_ = bm.verts.layers.float_vector['restpos']
-bmesh.ops.delete(bm, geom=[f for f in bm.faces if all(v[rl_].z > .90 for v in f.verts)], context='FACES'); bm.to_mesh(pants.data); bm.free()
+bmesh.ops.delete(bm, geom=[f for f in bm.faces if all(v[rl_].z > .955 for v in f.verts)], context='FACES'); bm.to_mesh(pants.data); bm.free()
 bt = BVHTree.FromObject(bodyc, C.evaluated_depsgraph_get()); c, rp = coords(pants), restc(pants)
 for i in np.nonzero(rp[:, 2] > .78)[0]:
     q, nn, _, d_ = bt.find_nearest(Vector(c[i])); t = float(sm(rp[i, 2], .78, .84)); c[i] = np.array(Vector(c[i]).lerp(q + nn * min(d_, .010), t))
 setc(pants, c)
+_hv = [Vector(v) for v in coords(pants)]; _hf = [tuple(q.vertices) for q in pants.data.polygons]; _n = len(_hv); _hv += [Vector(v) for v in coords(bodyc)]; _hf += [tuple(i + _n for i in q.vertices) for q in bodyc.data.polygons]
+HIPS = BVHTree.FromPolygons(_hv, _hf)          # what the hem has to clear
 bpy.data.objects.remove(bodyc)
 
 # borders: relax the loops, then a stand-up collar, ribbed hem and folded edges
@@ -163,7 +165,53 @@ def band(o, test, steps, front_=0):
 nd = (P['neck_01'].tail - P['neck_01'].head).normalized(); nd = (nd + Vector((0, -.12, 0))).normalized()
 band(jacket, lambda q: q.z > 1.3 and abs(q.x) < .2, [(nd * .016, -.004, .016), (nd * .020, 0, .02), (nd * .020, .002, .02), (nd * .005, .003, .004), (nd * .0, .005, 0), (nd * -.03, .003, -.03)], 1.15)
 sp = (P['spine_01'].head - P['spine_01'].tail).normalized()
-band(jacket, lambda q: q.z < .9 and abs(q.x) < .32, [(None, .012, .001, -.012), (None, .014, -.003, -.014), (None, .012, .0, -.012), (None, .010, .003, -.01), (None, .003, -.003, 0), (None, -.004, -.006, 0), (None, -.03, -.004, 0)])
+def skirt(o):
+    """cut the simulated cloth at the waist and hang a clean, turned hem over the hips"""
+    D = Vector((0, .30, -.95)).normalized(); p0 = P['pelvis'].head - D * .055; fr = Vector((0, -1, 0)); fr = (fr - D * fr.dot(D)).normalized(); sd = D.cross(fr).normalized()
+    bm = bmesh.new(); bm.from_mesh(o.data); rl = bm.verts.layers.float_vector['restpos']; dl = bm.verts.layers.deform.verify()
+    bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=p0, plane_no=D, clear_outer=True)
+    ed = [e for e in bm.edges if e.is_boundary and all(abs((v.co - p0).dot(D)) < 1e-3 for v in e.verts)]; bs = list({v for e in ed for v in e.verts}); nb = {v: [e.other_vert(v) for e in v.link_edges if e in set(ed)] for v in bs} if len(ed) < 40 else None
+    es = set(ed); nb = {v: [e.other_vert(v) for e in v.link_edges if e in es] for v in bs}; c0 = sum((v.co for v in bs), Vector()) / len(bs)
+    info = {}
+    for v in bs: q = v.co - c0; a, b = q.dot(fr), q.dot(sd); l = math.hypot(a, b); info[v] = (a / l, b / l, l)
+    def sm_(f, it):
+        for _ in range(it): f = {v: f[v] * .4 + sum(f[q] for q in nb[v]) / len(nb[v]) * .6 for v in bs}
+        return f
+    r0 = sm_({v: info[v][2] for v in bs}, 30); K = 9; prev = {v: v for v in bs}; pe = [tuple(e.verts) for e in ed]; Ln = {v: .150 - .060 * info[v][0] - .010 * abs(info[v][1]) for v in bs}; last = dict(r0); new = []
+    for k in range(1, K + 1):
+        R = {}
+        for v in bs:
+            a, b, l = info[v]; d = fr * a + sd * b; o_ = c0 + D * (Ln[v] * k / K); reach = .30 if a > .3 else .45; hit = HIPS.ray_cast(o_ + d * reach, -d, reach); rr = (reach - hit[3]) if hit[0] else 0; lim = .035 + .075 * (1 - max(a, 0)); R[v] = min(max(rr + .017, r0[v] + .004), r0[v] + lim)
+        R = sm_(R, 14); R = {v: max(R[v], last[v] - .004) for v in bs}; last = R; cur = {}
+        for v in bs:
+            a, b, l = info[v]; t = min(1, k / 3); d = fr * a + sd * b; q = bm.verts.new(c0 + D * (Ln[v] * k / K) + d * (R[v] + .0022 * math.sin(math.atan2(b, a) * 11 + 1.3) * t), prev[v]); q[rl] = prev[v][rl] + Vector((0, 0, -Ln[v] / K)); cur[v] = q; new.append(q)
+        for a_, b_ in pe: bm.faces.new((prev[a_], prev[b_], cur[b_], cur[a_]))
+        prev = cur
+    for up, inw in ((.002, .005), (-.030, .003)):   # turned edge
+        cur = {}
+        for v in bs: a, b, l = info[v]; q = bm.verts.new(prev[v].co + D * up - (fr * a + sd * b) * inw, prev[v]); q[rl] = prev[v][rl] + Vector((0, 0, -up)); cur[v] = q; new.append(q)
+        for a_, b_ in pe: bm.faces.new((prev[a_], prev[b_], cur[b_], cur[a_]))
+        prev = cur
+    # weights: the hips carry it, thighs lift it when they fold up
+    gi = {g.name: g.index for g in o.vertex_groups}; pw = [dict((g.group, g.weight) for g in v.groups) for v in pants.data.vertices]; pn = {g.index: g.name for g in pants.vertex_groups}; kd = mathutils.kdtree.KDTree(len(pw))
+    for i, v in enumerate(pants.data.vertices): kd.insert(v.co, i)
+    kd.balance()
+    for q in new:
+        f = min(1, max(0, (q.co - p0).dot(D) / .10)); w = {}; near = kd.find_n(q.co, 24); S = sum(1 / (d_ + .01) for _, _, d_ in near)
+        for _, i, d_ in near:
+            for g, x in pw[i].items():
+                n_ = pn[g]; k_ = (1 / (d_ + .01)) / S * x
+                if n_.startswith('thigh'): w[n_] = w.get(n_, 0) + k_ * .62; w['pelvis'] = w.get('pelvis', 0) + k_ * .38
+                elif n_ in gi and not n_.startswith(('calf', 'foot')): w[n_] = w.get(n_, 0) + k_
+                else: w['pelvis'] = w.get('pelvis', 0) + k_
+        old = dict(q[dl].items()); q[dl].clear()
+        for g, x in old.items(): q[dl][g] = x * (1 - f)
+        for n_, x in w.items():
+            if n_ in gi: q[dl][gi[n_]] = q[dl].get(gi[n_], 0) + x * f
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(o.data); bm.free(); shade(o)
+    c = coords(o); h = (c - np.array(p0)) @ np.array(D); am = armwt(o) < .3; smooth(o, 14, .5, (am * sm(h, -.13, -.03) * (1 - sm(h, .03, .07))).astype('f'))
+import mathutils
+skirt(jacket)
 band(jacket, lambda q: abs(q.x) > .4, [(Vector((0, 0, 0)), .008, 0)])
 band(pants, lambda q: q.z < .5 and q.x > 0, [(Vector((0, 0, -.006)), .001, -.006), (Vector((0, 0, -.002)), .006, 0), (Vector((0, 0, .03)), .004, 0)])
 band(pants, lambda q: q.z < .5 and q.x < 0, [(Vector((0, 0, -.006)), .001, -.006), (Vector((0, 0, -.002)), .006, 0), (Vector((0, 0, .03)), .004, 0)])
