@@ -21,7 +21,7 @@ export class Skier {
   step(i, dt = STEP) {
     if (this.mode === 'crash') { this.crashT += dt; return; }
     this.invuln = Math.max(0, this.invuln - dt); this.tuck = damp(this.tuck, i.tuck * (this.mode === 'air' ? 1 : 1 - .92 * smooth(.35, .85, Math.abs(i.steer))), 8, dt);   /* nobody carves hard from a full tuck: a big lean opens it */ this.brake = damp(this.brake, i.brake, 9, dt); this.bal = Math.min(1, this.bal + dt * .34); this.brush = damp(this.brush, 0, 5, dt);
-    this.mode === 'air' ? this.stepAir(i, dt) : this.stepGround(i, dt); this.collide(dt);
+    if (this.w.solid) this.w.solid.yr = this.c.y - .30; this.mode === 'air' ? this.stepAir(i, dt) : this.stepGround(i, dt); this.collide(dt);
     this.speed = this.v.length(); this.top = Math.max(this.top, this.speed); this.dist += this.speed * dt; this.impact = damp(this.impact, 0, 6, dt); this.plant = Math.max(0, this.plant - dt);
     if (!Number.isFinite(this.c.x + this.v.x)) this.reset(0, 40, 0);
   }
@@ -115,6 +115,7 @@ export class Skier {
     { const e = this.w.nets?.end; if (e && c.z > e.z - .4 && c.z < e.z + 2 && v.z > 0 && c.x > e.x0 - 1 && c.x < e.x1 + 1 && y - .8 < this.w.height(c.x, c.z) + 1.8) { if (v.z > 9) return this.crash('net'); v.z *= -.2; v.x *= .8; c.z = e.z - .4; this.emit('bump', Math.abs(v.z)); } }
     for (const o of this.w.nets || []) { if (c.z < o.z0 || c.z > o.z1 || y - .8 > o.y(c.z) + 1.75) continue; const e = (c.x - o.x(c.z)) * o.s, vn = v.x * o.s; if (Math.abs(e) < .4 && e * vn < 0) { if (Math.abs(vn) > 9) return this.crash('net'); v.x *= -.2; v.z *= .9; c.x = o.x(c.z) + o.s * Math.sign(e || -vn) * .4; this.bal -= Math.abs(vn) * .06; this.emit('bump', Math.abs(vn)); } }
     this.f.query(c.x, c.z, 6, 'R', o => { const dx = c.x - o.x, dy = (y - .75) - o.y, dz = c.z - o.z, r = Math.hypot(dx, dy * 1.15, dz), R = o.rad * .92 + .16; if (r < R && !this.invuln) { const nx = dx / r, ny = dy / r, nz = dz / r, vn = -(v.x * nx + v.y * ny + v.z * nz); c.x += nx * (R - r); c.y += ny * (R - r); c.z += nz * (R - r); if (vn > 5) return this.crash('rock'); if (vn > 0) { v.x += nx * vn; v.y += ny * vn; v.z += nz * vn; } if (vn > .5) { this.bal -= vn * .1; this.emit('bump', vn); } } });
+    this.w.solid?.touch(this); if (this.mode === 'crash') return;
     if (near < 1.1 && near > -.5 && s > 13 && !this.nm && this.mode !== 'crash') { this.nm = 1; this.emit('near', { d: near, s }); } if (near > 2) this.nm = 0;
     if (Math.abs(c.x) > 960 || c.z > 4075 || c.z < 12) { this.off += dt; } else this.off = 0;
   }

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { U, PLAY, Pass, matte, NOISE, AIR, clamp, lerp, smooth } from './shared.js';
 
-const gz = async (url, load) => { const b = await load(url); return new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()); };
+export const gz = async (url, load) => { const b = await load(url); return new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()); };
 function unpack(u8, nx, nz, q, base) {
   const n = nx * nz, a = new Float32Array(n), p = new Int32Array(nx); let acc = 0;
   for (let j = 0, k = 0; j < nz; j++) { acc = 0; for (let i = 0; i < nx; i++, k++) { const z = u8[k] | u8[k + n] << 8; acc += (z >>> 1) ^ -(z & 1); if (k === 0) acc = base; p[i] = j ? p[i] + acc : acc; a[k] = p[i] * q; } }
@@ -70,6 +70,7 @@ export class World {
     const N = this.nx * this.nz; this.mask = new Uint8Array(N * 4); for (let k = 0; k < 4; k++) for (let i = 0, s = k * N; i < N; i++) this.mask[i * 4 + k] = m[s + i];
     const obj = (off, n) => { const u16 = new Uint16Array(o.buffer.slice(off, off + n * 4)), l = []; for (let i = 0; i < n; i++) l.push({ x: u16[i] / 32 - 1024, z: u16[n + i] / 16, t: o[off + n * 4 + i], s: o[off + n * 5 + i] / 64, r: o[off + n * 6 + i] / 255 }); return l; };
     const keep = this.keep || (() => true); this.trees = obj(0, meta.trees).filter(keep); this.rocks = obj(meta.trees * 7, meta.rocks).filter(keep);
+    this.sculpt?.();   // the village is dug into the slope before anything reads the ground
     U.uH.value = f32(this.h, this.nx, this.nz); const mt = new THREE.DataTexture(this.mask, this.nx, this.nz, THREE.RGBAFormat); mt.magFilter = mt.minFilter = THREE.LinearFilter; mt.needsUpdate = true; U.uMask.value = mt; U.uFar.value = f32(this.hf, this.nf, this.nf);
     this.noiseTex(); onp?.(.6); this.bakes(); this.terrain(); this.farRange(); this.trails(); onp?.(.8);
   }
@@ -81,7 +82,7 @@ export class World {
     k += n; const q1 = w0 * h[k] + w1 * h[k + 1] + w2 * h[k + 2] + w3 * h[k + 3]; if (g) d1 = d(k); k += n; const q2 = w0 * h[k] + w1 * h[k + 1] + w2 * h[k + 2] + w3 * h[k + 3]; if (g) d2 = d(k); k += n; const q3 = w0 * h[k] + w1 * h[k + 1] + w2 * h[k + 2] + w3 * h[k + 3]; if (g) d3 = d(k);
     const y0 = b * b * b / 6, y1 = (4 - 6 * s * s + 3 * s * s * s) / 6, y2 = (4 - 6 * b * b + 3 * b * b * b) / 6, y3 = s * s * s / 6;
     if (g) { g.x = (y0 * d0 + y1 * d1 + y2 * d2 + y3 * d3) * .5; g.z = (-b * b * q0 + (3 * s * s - 4 * s) * q1 + (1 + 2 * s - 3 * s * s) * q2 + s * s * q3) * .25; }
-    return y0 * q0 + y1 * q1 + y2 * q2 + y3 * q3;
+    const y = y0 * q0 + y1 * q1 + y2 * q2 + y3 * q3; return this.solid ? this.solid.over(x, z, y, g) : y;
   }
   normal(x, z, out) { const g = this._g ||= { x: 0, z: 0 }; this.height(x, z, g); return out.set(-g.x, 1, -g.z).normalize(); }
   masks(x, z, out) { const i = clamp(Math.round((x - PLAY.x0) * .5), 0, this.nx - 1), j = clamp(Math.round(z * .5), 0, this.nz - 1), k = (j * this.nx + i) * 4, m = this.mask; out.groom = m[k] / 255; out.rock = m[k + 1] / 255; out.ice = m[k + 2] / 255; out.trees = m[k + 3] / 255; return out; }
