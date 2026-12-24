@@ -24,7 +24,7 @@ A current Chrome, Edge, Firefox or Safari with hardware acceleration is needed. 
 
 If the game runs slowly, open Settings: it names the graphics card in use and the frame rate. Laptops with two graphics chips often give the browser the weak one. On Windows, go to Settings, System, Display, Graphics, add your browser and choose High performance.
 
-Trees, lift towers, rocks and the finish arch are solid. If you lose the piste, an arrow at the top of the screen points the way back.
+Trees, lift towers, rocks and the finish arch are solid. Bare rock in the snow takes your balance. If you lose the piste, an arrow at the top of the screen points the way back.
 
 ## Controls
 

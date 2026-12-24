@@ -28,7 +28,7 @@ export class Skier {
   drag(cda, dt) { const rel = this.t1.copy(this.v).sub(this.wind), s = rel.length(); this.acc.addScaledVector(rel, -.5 * .96 * cda * this.draft * s / MASS); }      // air at ~2800 m, -8 C
   stepGround(i, dt) {
     const w = this.w, c = this.c, v = this.v, h = w.height(c.x, c.z, this.g), n = this.n, m = w.masks(c.x, c.z, this.m), px = n.x, pz = n.z; n.set(-this.g.x, 1, -this.g.z).normalize(); this.rough = damp(this.rough, (Math.abs(n.x - px) + Math.abs(n.z - pz)) / dt, 8, dt);
-    const d = this.d = (c.y - h) * n.y, dd = v.dot(n); this.basis(); const powder = 1 - m.groom, ice = m.ice; this.powder = powder; this.ice = ice; this.slopeDeg = Math.acos(n.y) * 57.3;
+    const d = this.d = (c.y - h) * n.y, dd = v.dot(n); this.basis(); const powder = 1 - m.groom, ice = m.ice, rock = w.bare(c.x, c.z) > .55; this.powder = powder; this.ice = ice; this.slopeDeg = Math.acos(n.y) * 57.3;
 
     // ---- legs: a damped spring whose rest length is the skier's choice (crouch, stand, pop, absorb)
     this.absorb = Math.max(0, this.absorb - dt); const ready = i.jump && !this.pop; this.load = ready ? Math.min(1, this.load + dt * 2.6) : this.load;
@@ -57,14 +57,14 @@ export class Skier {
     const ab = Math.abs(bet), ab2 = ab > Math.PI / 2 ? Math.PI - ab : ab; const plough = lerp(lerp(.66, .30, ice), .88, powder); grip = lerp(grip, plough, smooth(.22, .75, ab2)); const vl = vt.dot(l), vf = vt.dot(f);
     let Fl = 0; if (s > .05) { const sl = clamp(vl / Math.max(s, 1.2), -1, 1); Fl = -N * grip * Math.tanh(Math.asin(sl) / b0); const stop = Math.abs(vl) * MASS / dt * .6; Fl = clamp(Fl, -stop, stop); } 
     if (this.wedge > .02 || s < 1.2) { const hold = -vl * MASS / dt * .35, mx = N * .9; Fl = lerp(Fl, clamp(hold, -mx, mx), Math.max(this.wedge, 1 - smooth(.4, 1.2, s))); }
-    const mu = lerp(lerp(.042, .026, ice), .072, powder) + .048 * se * se + this.wedge * lerp(.34, .2, ice) + (m.rock > .55 ? .45 : 0); let Ff = -Math.sign(vf) * Math.min(N * mu, Math.abs(vf) * MASS / dt) - .30 * powder * vf * Math.abs(vf) * (N > 40 ? 1 : 0);
+    const mu = lerp(lerp(.042, .026, ice), .072, powder) + .048 * se * se + this.wedge * lerp(.34, .2, ice) + (rock ? .45 : 0); let Ff = -Math.sign(vf) * Math.min(N * mu, Math.abs(vf) * MASS / dt) - .30 * powder * vf * Math.abs(vf) * (N > 40 ? 1 : 0);
     if (i.push && s < 6.5 && !this.brake) { this.pushPh = ((this.pushPh || 0) + dt * 1.05) % 1; Ff += this.pushPh > .28 && this.pushPh < .72 ? 330 * (1 - s / 7) : 0; this.pushing = 1; } else this.pushing = damp(this.pushing || 0, 0, 6, dt);
     this.acc.addScaledVector(l, Fl / MASS).addScaledVector(f, Ff / MASS); this.drag(lerp(lerp(.46, .20, this.tuck), .62, Math.max(this.brake, .6 * (this.load > .5 ? 0 : 0))), dt); this.side = Fl / MASS; this.skid = Math.sin(ab2) * s * (N > 60 ? 1 : 0); this.gf = damp(this.gf, Math.hypot(N, Fl) / (MASS * G), 14, dt);
     v.addScaledVector(this.acc, dt); c.addScaledVector(v, dt); this.air = 0;
     // riding switch after a half spin: skis pivot back round once settled
     if (this.sw) { this.swT += dt; }
     // ice wash-outs and rock cost balance
-    if (this.gf > 4.6) this.bal -= dt * 1.2; if (m.rock > .55 && s > 5) { this.bal -= dt * 2.4; this.emit('scrape', s); } if (this.bal <= 0) return this.crash('balance');
+    if (this.gf > 4.6) this.bal -= dt * 1.2; if (rock && s > 5) { this.bal -= dt * 2.4; this.emit('scrape', s); } if (this.bal <= 0) return this.crash('balance');
     if (s < .35 && !i.push) this.still += dt; else this.still = 0;
     if (d > LEG_MAX + .015) this.takeoff(i);
   }

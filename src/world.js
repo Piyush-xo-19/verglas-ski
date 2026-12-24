@@ -1,6 +1,6 @@
 // The mountain: height field (shared by physics and GPU), CDLOD terrain, far range, baked sun shadows, snow deformation.
 import * as THREE from 'three';
-import { U, PLAY, Pass, matte, NOISE, AIR, clamp } from './shared.js';
+import { U, PLAY, Pass, matte, NOISE, AIR, clamp, lerp, smooth } from './shared.js';
 
 const gz = async (url, load) => { const b = await load(url); return new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()); };
 function unpack(u8, nx, nz, q, base) {
@@ -8,6 +8,9 @@ function unpack(u8, nx, nz, q, base) {
   for (let j = 0, k = 0; j < nz; j++) { acc = 0; for (let i = 0; i < nx; i++, k++) { const z = u8[k] | u8[k + n] << 8; acc += (z >>> 1) ^ -(z & 1); if (k === 0) acc = base; p[i] = j ? p[i] + acc : acc; a[k] = p[i] * q; } }
   return a;
 }
+/** one channel of a picture at a point between its texels, blended the way the graphics card does it; the picture repeats */
+const tap = (a, w, h, u, v, c) => { const i = Math.floor(u), j = Math.floor(v), p = u - i, q = v - j, t = (x, y) => a[((y % h + h) % h * w + (x % w + w) % w) * 4 + c] / 255; return lerp(lerp(t(i, j), t(i + 1, j), p), lerp(t(i, j + 1), t(i + 1, j + 1), p), q); };
+const up = new THREE.Vector3();
 const f32 = (d, w, h) => { const t = new THREE.DataTexture(d, w, h, THREE.RedFormat, THREE.FloatType); t.needsUpdate = true; return t; };
 
 const FN = 768, FM = 2048;   // far range: grid of heights, texels of baked relief
@@ -82,13 +85,21 @@ export class World {
   }
   normal(x, z, out) { const g = this._g ||= { x: 0, z: 0 }; this.height(x, z, g); return out.set(-g.x, 1, -g.z).normalize(); }
   masks(x, z, out) { const i = clamp(Math.round((x - PLAY.x0) * .5), 0, this.nx - 1), j = clamp(Math.round(z * .5), 0, this.nz - 1), k = (j * this.nx + i) * 4, m = this.mask; out.groom = m[k] / 255; out.rock = m[k + 1] / 255; out.ice = m[k + 2] / 255; out.trees = m[k + 3] / 255; return out; }
+  /** how much bare rock shows at a place, 0..1: the sum the snow shader does, without the finest grain. Only rock that can be seen may take a skier's balance */
+  bare(x, z) {
+    const g = tap(this.mask, this.nx, this.nz, (x - PLAY.x0) * .5 - .5, z * .5 - .5, 1); if (g < .3) return 0;
+    const N = (u, v) => tap(this.grain, 512, 512, u * 512 - .5, v * 512 - .5, 2), a = N((x * .94 + z * .34) * .0036 + .17, (z * .94 - x * .34) * .0105 + .17) * .6 + N(x * .0093, z * .0093) * .4;
+    const m = g * lerp(1, .30 + smooth(.42, .60, a), smooth(380, 480, Math.abs(x + 30)));
+    return smooth(.47, .54, m - .038 + (N(x * .173 + .3, z * .173 + .3) - .5) * .3 * m - .6 * smooth(.80, .93, this.normal(x, z, up).y));
+  }
   routeX(r, z) { const t = clamp((z - r.z0) / r.dz, 0, r.x.length - 1.001), i = t | 0; return r.x[i] + (r.x[i + 1] - r.x[i]) * (t - i); }
   routeW(r, z) { const t = clamp((z - r.z0) / r.dz, 0, r.x.length - 1.001) | 0; return r.w[t]; }
 
-  noiseTex() { // tileable: rg = slope, b = height, a = second height
-    const n = 512, H = [0, 1].map(s => { const a = new Float32Array(n * n); let amp = 1; for (let f = 8, o = 0; f <= 256; f *= 2, o++, amp *= .56) { const g = new Float32Array(f * f).map(() => Math.random()); for (let y = 0, k = 0; y < n; y++) for (let x = 0; x < n; x++, k++) { const u = x * f / n, v = y * f / n, i = u | 0, j = v | 0; let p = u - i, q = v - j; p = p * p * (3 - 2 * p); q = q * q * (3 - 2 * q); const i1 = (i + 1) % f, j1 = (j + 1) % f; a[k] += amp * ((g[j * f + i] * (1 - p) + g[j * f + i1] * p) * (1 - q) + (g[j1 * f + i] * (1 - p) + g[j1 * f + i1] * p) * q - .5); } } return a; });
+  noiseTex() { // tileable: rg = slope, b = height, a = second height. Dice of its own: bare rock shows where this pattern says, so it must be the same on every visit and for every friend on the mountain
+    let q = 12; const dice = () => { q = q + 0x6D2B79F5 | 0; let t = Math.imul(q ^ q >>> 15, 1 | q); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+    const n = 512, H = [0, 1].map(s => { const a = new Float32Array(n * n); let amp = 1; for (let f = 8, o = 0; f <= 256; f *= 2, o++, amp *= .56) { const g = new Float32Array(f * f).map(dice); for (let y = 0, k = 0; y < n; y++) for (let x = 0; x < n; x++, k++) { const u = x * f / n, v = y * f / n, i = u | 0, j = v | 0; let p = u - i, q = v - j; p = p * p * (3 - 2 * p); q = q * q * (3 - 2 * q); const i1 = (i + 1) % f, j1 = (j + 1) % f; a[k] += amp * ((g[j * f + i] * (1 - p) + g[j * f + i1] * p) * (1 - q) + (g[j1 * f + i] * (1 - p) + g[j1 * f + i1] * p) * q - .5); } } return a; });
     const d = new Uint8Array(n * n * 4), a = H[0], b = H[1]; for (let y = 0, k = 0; y < n; y++) for (let x = 0; x < n; x++, k++) { const gx = a[y * n + (x + 1) % n] - a[y * n + (x + n - 1) % n], gy = a[((y + 1) % n) * n + x] - a[((y + n - 1) % n) * n + x]; d[k * 4] = clamp(127.5 + gx * 420, 0, 255); d[k * 4 + 1] = clamp(127.5 + gy * 420, 0, 255); d[k * 4 + 2] = clamp(127.5 + a[k] * 150, 0, 255); d[k * 4 + 3] = clamp(127.5 + b[k] * 150, 0, 255); }
-    const t = new THREE.DataTexture(d, n, n, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 2; t.needsUpdate = true; U.uNoise.value = t;
+    const t = new THREE.DataTexture(d, n, n, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 2; t.needsUpdate = true; U.uNoise.value = t; this.grain = d;
   }
   /** how many samples the graphics card may take along a surface seen at a flat angle: the ground fills the screen, so this is a large part of the cost of a frame */
   aniso(k) { const r = this.r, gl = r.getContext(), e = gl.getExtension('EXT_texture_filter_anisotropic'); if (!e || this.an === k) return; this.an = k; U.uNoise.value.anisotropy = k; this.shadeRT.texture.anisotropy = this.farRT.texture.anisotropy = k; for (const t of [U.uNoise.value, this.shadeRT.texture, this.farRT.texture]) { const q = r.properties.get(t).__webglTexture; if (!q) continue; r.state.bindTexture(gl.TEXTURE_2D, q); gl.texParameterf(gl.TEXTURE_2D, e.TEXTURE_MAX_ANISOTROPY_EXT, k); } }
