@@ -82,10 +82,12 @@ The one helping hand is *Landing assist*, which gently lines the skis up with th
 | Path | What |
 | --- | --- |
 | `src/` | Game code, plain ES modules with no build step |
+| `src/dawn.js` | The loading screen: day breaks on the mountain as the game arrives |
 | `src/net.js`, `src/coop.js` | Connection between players; friends, team runs and results |
 | `server/rooms.js`, `api/ws.js` | The co-op server: rooms and message passing over WebSocket, run as a Vercel Function |
 | `assets/` | Packed skier, trees, terrain and textures |
 | `tools/` | Blender and numpy scripts that generate everything in `assets/` |
+| `tools/dawn/` | Renders the pictures of the loading screen: the far range at first light and the skier on the ridge |
 | `tools/ski.py` | The skis: shape, binding and print |
 | `tools/fit.py` | Last touches to the clothes: no cloth running through itself, trousers stay under the jacket |
 | `tools/pack.mjs` | Packs the skier and adds coarser versions of him for the distance |
