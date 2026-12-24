@@ -91,6 +91,7 @@ The one helping hand is *Landing assist*, which gently lines the skis up with th
 | `tools/ski.py` | The skis: shape, binding and print |
 | `tools/fit.py` | Last touches to the clothes: no cloth running through itself, trousers stay under the jacket |
 | `tools/pack.mjs` | Packs the skier and adds coarser versions of him for the distance |
+| `tools/shade.py` | Lifts the baked shade of the jacket where its folds open up when he moves (`tools/poses.json`: poses taken from the running game) |
 | `tools/serve.mjs` | Serves the game and the co-op server locally |
 | `tools/single.mjs` | Builds `verglas-offline.html` (needs esbuild) |
 | `tools/web.mjs` | Copies the game for hosts that will not serve `.bin` or `.glb` files |
