@@ -5,7 +5,7 @@ export const PLAY = { x0: -1024, z0: 0, w: 2048, h: 4096 };
 const v3 = (x = 0, y = 0, z = 0) => ({ value: new THREE.Vector3(x, y, z) });
 export const U = {
   uTime: { value: 0 }, uSunDir: v3(0, 1, 0), uSunCol: v3(1, 1, 1), uSkyCube: { value: null },
-  uShade: { value: null }, uTreeShade: { value: null }, uH: { value: null }, uMask: { value: null }, uFar: { value: null }, uFarN: { value: null }, uNoise: { value: null },
+  uShade: { value: null }, uDust: { value: 0 }, uSnowA: { value: null }, uSnowB: { value: null }, uTreeShade: { value: null }, uH: { value: null }, uMask: { value: null }, uFar: { value: null }, uFarN: { value: null }, uNoise: { value: null },
   uHaze: { value: new THREE.Vector4(5.5e-5, 1700, 1400, 0) },     // density, base height, scale height, extra uniform fog
   uValley: { value: new THREE.Vector4(6e-3, 1500, 55, 1) },       // valley cloud: density, top, softness, brightness
   uWind: { value: new THREE.Vector2(3, 1) }, uFocus: v3(), uShadowR: { value: 50 },
@@ -13,7 +13,7 @@ export const U = {
 };
 
 export const AIR = /* glsl */`
-uniform samplerCube uSkyCube; uniform vec3 uSunDir, uSunCol; uniform vec4 uHaze, uValley;
+uniform samplerCube uSkyCube; uniform vec3 uSunDir, uSunCol; uniform vec4 uHaze, uValley; uniform float uDust;
 float layerTau(float beta, float base, float scale, float y0, float dy, float d) {
   float k = dy / scale; float a = beta * exp(-clamp((y0 - base) / scale, -6., 30.)) * d;
   return a * (abs(k) < 1e-3 ? 1. : (1. - exp(-clamp(k, -9., 30.))) / k);
@@ -26,6 +26,7 @@ vec3 applyAir(vec3 col, vec3 rel) {
   vec3 inS = textureLod(uSkyCube, vec3(dir.x, max(dir.y, .025), dir.z), 5.).rgb;
   float mu = max(dot(dir, uSunDir), 0.); 
   col = mix(inS, col, T1);
+  { float m4 = mu * mu; m4 *= m4; float t3 = uDust * d / (1. + d * 4.5e-4); col = col * (1. - .30 * min(t3, 1.)) + uSunCol * t3 * (.012 + .10 * m4 + .34 * m4 * m4 * m4 * m4); }   // fine ice in the air lights up towards the sun
   vec3 cloud = (textureLod(uSkyCube, vec3(dir.x * .3, 1., dir.z * .3), 6.).rgb * .9 + uSunCol * (.055 + .16 * pow(mu, 6.))) * uValley.w;
   return mix(mix(cloud, inS, 1. - exp(-t1 * .8)), col, exp(-t2));
 }`;

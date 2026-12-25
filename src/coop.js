@@ -4,7 +4,7 @@ import { Net, newCode, invite } from './net.js';
 import { Skier, STEP } from './skier.js';
 import { TIMES } from './sky.js';
 import { clamp, lerp, damp, smooth } from './shared.js';
-const V = () => new THREE.Vector3(), $ = s => document.querySelector(s), WHY = ['', 'balance', 'over-rotated', 'caught an edge', 'impact', 'tree', 'tower', 'finish', 'rock', 'net', 'friend'], GR = [null, 'Mute', 'Safety', 'Tail'], MODES = ['ground', 'air', 'crash'], ST = ['menu', 'count', 'run', 'finish', 'pause'];
+const V = () => new THREE.Vector3(), $ = s => document.querySelector(s), WHY = ['', 'balance', 'over-rotated', 'caught an edge', 'impact', 'tree', 'tower', 'finish', 'rock', 'net', 'friend', 'wall', 'house', 'beam', 'ice', 'barrier', 'slide'], GR = [null, 'Mute', 'Safety', 'Tail'], MODES = ['ground', 'air', 'crash'], ST = ['menu', 'count', 'run', 'finish', 'pause'];
 export const SUITS = [['Red', null, '#d6451f'], ['Blue', [.035, .15, .62], '#3f7be0'], ['Green', [.04, .30, .09], '#46a862'], ['Yellow', [.86, .50, .02], '#eeb52c'], ['Violet', [.22, .07, .52], '#9168d8'], ['Teal', [.01, .33, .36], '#27b3b1'], ['Pink', [.76, .08, .26], '#ea6294'], ['White', [.80, .82, .85], '#eef1f3']];
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 /** the numbers that make up the state of a skier, in the order they travel */

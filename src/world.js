@@ -1,5 +1,6 @@
 // The mountain: height field (shared by physics and GPU), CDLOD terrain, far range, baked sun shadows, snow deformation.
 import * as THREE from 'three';
+import { snowTiles } from './snow.js';
 import { U, PLAY, Pass, matte, NOISE, AIR, clamp, lerp, smooth } from './shared.js';
 
 export const gz = async (url, load) => { const b = await load(url); return new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()); };
@@ -54,7 +55,7 @@ vec3 wall(vec3 p, vec4 f, out vec3 o) {
   vec2 u = vec2(p.z, p.x) + (b.rg - .5) * 40.; vec4 r = texture2D(uNoise, vec2(u.x * .0113, p.y * .0041) + a.ba) * tw.x + texture2D(uNoise, vec2(u.y * .0113, p.y * .0041) + a.ba) * tw.y;
   float dq = length(vRel), near = 1. - smoothstep(1500., 6000., dq), st = 1. - n.y;
   // rock shows where a flank is too steep to hold snow, broken up along the fall line; gullies stay filled
-  float k = st - .375 + f.w * .30 + (r.b - .5) * .44 + (b.b - .5) * .14 + (c.b - .5) * .20 * near + (a.b - .5) * .20, rk = smoothstep(-.005, .035 + .05 * (1. - near), k);
+  float k = st - .385 + f.w * .17 + (r.b - .5) * .26 + (b.b - .5) * .34 + (c.b - .5) * .24 * near + (a.b - .5) * .46 + (a.a - .5) * .20, rk = smoothstep(-.005, .035 + .05 * (1. - near), k);
   vec2 s = (b.rg - .5) * .34 + (c.rg - .5) * .34 * near; vec3 q = vec3(tw.y * (r.r - .5), (r.g - .5) * .8, tw.x * (r.r - .5)); o = normalize(n - vec3(s.x, 0., s.y) * (.25 + .8 * st) - q * rk * .9);
   vec3 d = mix(vec3(.070, .072, .080), vec3(.215, .202, .192), smoothstep(.26, .76, r.a * .6 + c.a * .4)); d = mix(d, vec3(.17, .125, .095), .45 * smoothstep(.52, .70, a.a * .5 + r.b * .5));
   float tr = smoothstep(2150., 1750., p.y + (a.b - .5) * 700. + (b.b - .5) * 300.) * smoothstep(.46, .62, c.a * .30 + b.a * .40 + a.a * .30) * smoothstep(.62, .8, n.y); if (tr > .01) tr *= mix(.55, smoothstep(.44, .56, texture2D(uNoise, p.xz * .13).b), near);
@@ -72,7 +73,7 @@ export class World {
     const keep = this.keep || (() => true); this.trees = obj(0, meta.trees).filter(keep); this.rocks = obj(meta.trees * 7, meta.rocks).filter(keep);
     this.sculpt?.();   // the village is dug into the slope before anything reads the ground
     U.uH.value = f32(this.h, this.nx, this.nz); const mt = new THREE.DataTexture(this.mask, this.nx, this.nz, THREE.RGBAFormat); mt.magFilter = mt.minFilter = THREE.LinearFilter; mt.needsUpdate = true; U.uMask.value = mt; U.uFar.value = f32(this.hf, this.nf, this.nf);
-    this.noiseTex(); onp?.(.6); this.bakes(); this.terrain(); this.farRange(); this.trails(); onp?.(.8);
+    this.noiseTex(); snowTiles(this.r); onp?.(.6); this.bakes(); this.terrain(); this.farRange(); this.trails(); onp?.(.8);
   }
   // ---- CPU queries, identical B-spline to the GPU
   height(x, z, g) {
@@ -127,11 +128,12 @@ export class World {
     this.pRelief = new Pass(common + `
       vec2 h2(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973)); q += dot(q, q.yzx + 33.33); return fract((q.xx + q.yz) * q.zy); }
       vec3 ero(vec2 p, vec2 d) { vec2 i = floor(p), f = p - i; vec3 a = vec3(0.); float W = 0.; for (int y = -2; y <= 1; y++) for (int x = -2; x <= 1; x++) { vec2 o = vec2(x, y), q = f + o - h2(i - o) * .5; float w = exp(-dot(q, q) * 2.), m = dot(q, d) * 6.2832; W += w; a += vec3(cos(m), -sin(m) * 6.2832 * d) * w; } return a / W; }
+      float q2(vec2 p) { vec2 i = floor(p), f = p - i; f = f * f * (3. - 2. * f); return mix(mix(h2(i).x, h2(i + vec2(1., 0.)).x, f.x), mix(h2(i + vec2(0., 1.)).x, h2(i + 1.).x, f.x), f.y); }
       vec3 base(vec2 g) { vec2 i = floor(g), f = g - i, s = 1. - f; ivec2 m = ivec2(${FN - 1}); vec4 wx = vec4(s.x * s.x * s.x, 4. - 6. * f.x * f.x + 3. * f.x * f.x * f.x, 4. - 6. * s.x * s.x + 3. * s.x * s.x * s.x, f.x * f.x * f.x) / 6., wy = vec4(s.y * s.y * s.y, 4. - 6. * f.y * f.y + 3. * f.y * f.y * f.y, 4. - 6. * s.y * s.y + 3. * s.y * s.y * s.y, f.y * f.y * f.y) / 6., dx = vec4(-s.x * s.x, 3. * f.x * f.x - 4. * f.x, 1. + 2. * f.x - 3. * f.x * f.x, f.x * f.x) * .5, dy = vec4(-s.y * s.y, 3. * f.y * f.y - 4. * f.y, 1. + 2. * f.y - 3. * f.y * f.y, f.y * f.y) * .5; vec3 r = vec3(0.);
         for (int b = 0; b < 4; b++) for (int a = 0; a < 4; a++) { float h = texelFetch(uFar, clamp(ivec2(i) + ivec2(a - 1, b - 1), ivec2(0), m), 0).r; r += h * vec3(wx[a] * wy[b], dx[a] * wy[b], wx[a] * dy[b]); } return vec3(r.x, r.yz / 64.); }
-      void main(){ vec2 g = vUv * ${FN}. - .5, p = (g - ${FN / 2}.) * 64.; vec3 b = base(g); float sl = length(b.yz), st = smoothstep(.14, .90, sl); vec2 d = vec2(-b.z, b.y) / max(sl, 1e-3) * clamp(sl * 1.15, 0., 1.15); vec3 e = vec3(0.); float am = 1., fr = 1. / 430.;
-        for (int i = 0; i < 4; i++) { vec3 q = ero(p * fr + float(i) * 17.3, d + vec2(-e.z, e.y) * 150. * .55); e += q * am * vec3(1., fr, fr); am *= .50; fr *= 1.93; }
-        float A = 52. * st; gl_FragColor = vec4(e.x * A, b.yz + e.yz * A, b.x); }`, us);
+      void main(){ vec2 g = vUv * ${FN}. - .5, p = (g - ${FN / 2}.) * 64.; vec3 b = base(g); float sl = length(b.yz), st = smoothstep(.14, .90, sl); vec2 d = vec2(-b.z, b.y) / max(sl, 1e-3) * clamp(sl * 1.15, 0., 1.15); vec3 e = vec3(0.); float am = 1., fr = 1. / 430.; vec2 wp = p + 520. * (vec2(q2(p / 1100.), q2(p / 1100. + 31.)) - .5) + 170. * (vec2(q2(p / 330. + 7.), q2(p / 330. + 57.)) - .5);
+        for (int i = 0; i < 4; i++) { vec3 q = ero(wp * fr + float(i) * 17.3, d + vec2(-e.z, e.y) * 150. * .55); e += q * am * vec3(1., fr, fr); am *= .50; fr *= 1.93; }
+        float A = 60. * st * mix(.18, 1.35, smoothstep(.28, .72, q2(p / 1500. + 11.) * .6 + q2(p / 460. + 3.) * .4)); gl_FragColor = vec4(e.x * A, b.yz + e.yz * A, b.x); }`, us);
     this.pFarS = new Pass(common + `void main(){ vec2 g = gl_FragCoord.xy - .5; float h = texelFetch(uFar, ivec2(g), 0).r; vec2 p = (g - ${FN / 2}.) * 64. + vec2(0., 2048.); float v = 1., t = 90.;
       for (int i = 0; i < 70; i++) { vec3 q = vec3(p.x, h + 14., p.y) + uSunDir * t; if (q.y > 5400.) break; v = min(v, .5 + (q.y - farH(q.xz)) / t * 26.); t *= 1.075; } gl_FragColor = vec4(clamp(v, 0., 1.)); }`, us);
     this.pFar = new Pass(`uniform sampler2D rl, sh; uniform vec3 uSunDir; void main(){ vec4 r = texture2D(rl, vUv); vec3 n = normalize(vec3(-r.y, 1., -r.z)); float l = max(length(uSunDir.xz), .05), v = texture2D(sh, vUv).r; vec2 L = uSunDir.xz / l; float w = 1., t = 26., cl = dot(texture2D(rl, vUv + L * 300. / ${FN * 64}.).yz + texture2D(rl, vUv).yz, L) * .35, rel = uSunDir.y / l - cl;
@@ -155,21 +157,28 @@ export class World {
         if (cs < .3) { vec2 td = abs(wp - uTrailC.xy); float w = 1. - smoothstep(uTrailC.z * .3, uTrailC.z * .4, max(td.x, td.y)); if (w > 0.) { vec4 t = vec4(0.); for (int k = 0; k < 9; k++) { vec2 e = vec2(k % 3 - 1, k / 3 - 1); t += textureLod(uTrailN, (wp + e * .085) / uTrailC.z, 0.) * (e.x == 0. ? .5 : .25) * (e.y == 0. ? .5 : .25); } hy += (t.g * .8 - t.r) * smoothstep(.06, .13, max(t.r, t.g * 2.)) * w * (1. - mk * .5); } }
         { float bx = max(smoothstep(925., 975., abs(wp.x)), max(smoothstep(4060., 4088., wp.y), smoothstep(34., 6., wp.y))); if (bx > 0.) { vec2 g = (wp - vec2(0., 2048.)) / 64. + ${FN / 2}., f = fract(g); ivec2 k = ivec2(floor(g)); float a = texelFetch(uFar, k, 0).r, b = texelFetch(uFar, k + ivec2(1, 0), 0).r, c = texelFetch(uFar, k + ivec2(0, 1), 0).r, e = texelFetch(uFar, k + ivec2(1), 0).r; hy = mix(hy, max(hy, max(a + (b - a) * f.x + (e - b) * f.y, a + (c - a) * f.y + (e - c) * f.x) + .6), bx); hy = mix(hy, max(hy, max(b + (a - b) * (1. - f.x) + (c - a) * f.y, e + (c - e) * (1. - f.x) + (b - e) * (1. - f.y)) + .6), bx); } } // the last strip lies on top of the coarse far range, so no gap shows between the two
         vec3 transformed = vec3(wp.x, hy, wp.y); vW = transformed;`,
-      fragPars: `varying vec3 vW; uniform sampler2D uMask; uniform float uTime, uSnowfall, uPix; ${ROCK} ${WALL} ${TRAIL} ${NOISE} vec4 sh_; vec4 mk_; vec4 tr_; vec2 tg_; float rk_, ts_; vec3 nW_; float glint_;`,
+      fragPars: `varying vec3 vW; uniform sampler2D uMask; uniform float uTime, uSnowfall, uPix; uniform sampler2D uSnowA, uSnowB; ${ROCK} ${WALL} ${TRAIL} ${NOISE} vec4 sh_; vec4 mk_; vec4 tr_; vec2 tg_; float rk_, ts_, cv_; vec3 nW_; float glint_;`,
       fragColor: `{
         vec2 uv = playUV(vW.xz), p = vW.xz; float d = length(vRel); sh_ = texture2D(uShade, uv); mk_ = texture2D(uMask, uv); tr_ = trail(p, tg_); ts_ = 1.; { vec2 e = abs(p - uTrailC.xy); float w = 1. - smoothstep(uTrailC.z * .32, uTrailC.z * .42, max(e.x, e.y)); if (w > 0.) { float l = max(length(uSunDir.xz), .05); vec2 L = uSunDir.xz / l; ts_ = mix(1., trailSun(p, L, uSunDir.y / l + dot(sh_.xy, L) / sqrt(max(.05, 1. - dot(sh_.xy, sh_.xy)))), w); } }
         nW_ = normalize(vec3(sh_.x, sqrt(max(.02, 1. - dot(sh_.xy, sh_.xy))), sh_.y)); float gr = smoothstep(.35, .75, mk_.r), near = 1. - smoothstep(6., 45., d), mid = 1. - smoothstep(60., 420., d);
         vec4 n1 = vec4(.5); if (d < 46.) n1 = texture2D(uNoise, p * vec2(.90, .55)); vec4 n2 = texture2D(uNoise, p * .173 + .3), n3 = texture2D(uNoise, p * mat2(.8, .6, -.6, .8) * vec2(.052, .021)), n4 = texture2D(uNoise, p * .0093);
-        vec2 s = ((n1.rg - .5) * .50 * near + (n2.rg - .5) * .55 * mid) * mix(1., .30, gr) + (n3.rg - .5) * .75 * (1. - gr) * mid + (n4.rg - .5) * mix(.34, .16, gr) + (n3.rg - .5) * .16 * gr * mid;
-        // groomer corduroy: ridges down the fall line, with the seams between machine passes
-        float px = fwidth(p.x) * uPix, cu = p.x + .35 * sin(p.y * .021); float cf = gr * (1. - smoothstep(.007, .026, px)) * (1. - smoothstep(.004, .03, tr_.r + tr_.g * 1.6)); s.x += .42 * cos(cu * 6.2832 / .055) * cf * (.65 + .35 * n2.b); 
-        float pass = abs(fract(cu / 5.2) - .5) * 5.2; s.x += gr * .10 * exp(-pow((pass - 2.45) / .09, 2.)) * mid; float worn = smoothstep(.55, .75, n2.a * .6 + n3.a * .4) * gr; s *= 1. - .35 * worn;
+        // the relief of the snow itself. Each tile is laid twice, turned and at another size, and a slow pattern chooses between the two, so no repetition shows
+        const mat2 Ma = mat2(.62, .7846, -.7846, .62), Mb = mat2(.966, .2588, -.2588, .966); float wa = smoothstep(.44, .56, n2.a * .5 + n3.b * .5), wb = smoothstep(.45, .55, n4.a), quiet = 1. - smoothstep(.0, .02, tr_.r + tr_.g);
+        vec4 B1 = texture2D(uSnowB, p / 44.), B2 = texture2D(uSnowB, Mb * p / 57. + .37); vec2 sb = mix((B2.rg - .5) * Mb, B1.rg - .5, wb) * 1.8; float scr = mix(B2.a, B1.a, wb); vec2 sa = vec2(0.); cv_ = .5;
+        float worn = clamp(smoothstep(.40, .60, n3.a * .45 + n4.b * .30 + n2.a * .25) + scr * .8 + smoothstep(3290., 3400., p.y), 0., 1.) * gr, fa = 1. - smoothstep(34., 62., d);
+        if (fa > 0.) { vec2 ua = p / 5., ub = Ma * p / 6.7 + .21; vec4 A1 = texture2D(uSnowA, ua), A2 = texture2D(uSnowA, ub); sa = mix((A2.rg - .5) * Ma, A1.rg - .5, wa) * 3.2 * fa; cv_ = mix(.5, mix(A2.a, A1.a, wa), fa);
+          // lumps throw small shadows of their own
+          if (d < 16.) { float l = max(length(uSunDir.xz), .05), rel = uSunDir.y / l + dot(sh_.xy, uSunDir.xz / l) / sqrt(max(.05, 1. - dot(sh_.xy, sh_.xy))), h0 = mix(A2.b, A1.b, wa), v = 1.; vec2 L = uSunDir.xz / l; for (int i = 0; i < 3; i++) { float t = i == 0 ? .022 : i == 1 ? .055 : .12; vec2 q = p + L * t; float h1 = mix(texture2D(uSnowA, Ma * q / 6.7 + .21).b, texture2D(uSnowA, q / 5.).b, wa); v = min(v, smoothstep(-.013, .003, (h0 - h1) * .11 + t * rel)); } ts_ *= mix(1., v, (1. - smoothstep(9., 16., d)) * quiet * mix(1., .3 + .7 * worn, gr)); } }
+        vec2 s = sa * mix(1.25, .22 + .75 * worn, gr) * mix(.35, 1., quiet) + sb * mix(1.30, .40 + .55 * worn, gr) * (1. - smoothstep(120., 520., d)) + (n2.rg - .5) * .42 * mid * (1. - gr) + (n3.rg - .5) * .75 * (1. - gr) * mid + (n4.rg - .5) * mix(.34, .16, gr) + (n3.rg - .5) * .22 * gr * mid;
+        // groomer corduroy: ridges down the fall line, with the seams between machine passes; where many have skied it is worn away
+        float px = fwidth(p.x) * uPix, cu = p.x + .35 * sin(p.y * .021); float cf = gr * (1. - smoothstep(.007, .026, px)) * (1. - smoothstep(.004, .03, tr_.r + tr_.g * 1.6)); s.x += .42 * cos(cu * 6.2832 / .055) * cf * (.65 + .35 * n2.b) * (1. - worn); 
+        float pass = abs(fract(cu / 5.2) - .5) * 5.2; s.x += gr * .10 * exp(-pow((pass - 2.45) / .09, 2.)) * mid;
         s += tg_ * 1.15; float tk = clamp(tr_.r * 9., 0., 1.);
         nW_ = normalize(nW_ + vec3(-s.x, 0., -s.y));
         float rh = 1.; vec3 rc = vec3(.2); // on the outer walls snow lies across the ledges in gullies, so the strata never read as stripes
         float gu = texture2D(uNoise, p * mat2(.94, .34, -.34, .94) * vec2(.0036, .0105) + .17).b * .6 + n4.b * .4, mg = mk_.g * mix(1., .30 + 1.0 * smoothstep(.42, .60, gu), smoothstep(380., 480., abs(p.x + 30.))); if (mg > .05) rc = rockCol(vW, nW_, rh);   // rock cannot win below that
         rk_ = smoothstep(.47, .54, mg + (rh - 1.) * .34 + (n2.b - .5) * .3 * mg - .6 * smoothstep(.80, .93, nW_.y + (n1.b - .5) * .2));
-        vec3 sn = mix(vec3(.905, .925, .950), vec3(.850, .880, .925), gr * .7); sn = mix(sn, vec3(.70, .79, .87), smoothstep(.35, .9, mk_.b) * (.45 + .4 * n2.b)); sn *= 1. - .10 * (n4.b - .5) - .05 * (n2.b - .5) * mid;
+        float tk0 = clamp(tr_.r * 9., 0., 1.); vec3 sn = mix(vec3(.905, .925, .950), vec3(.850, .880, .925), gr * .7); sn = mix(sn, vec3(.70, .79, .87), smoothstep(.35, .9, mk_.b) * (.45 + .4 * n2.b)); sn *= (1. - .10 * (n4.b - .5) - .05 * (n2.b - .5) * mid) * mix(1., .80 + .40 * cv_, 1. - .5 * tk0); sn = mix(sn, sn * vec3(.93, .955, .985), scr * .7);
         sn = mix(sn, sn * vec3(.90, .94, .985), tk * .55); float lit = smoothstep(.35, .95, mk_.a) * smoothstep(.60, .72, n1.a * .5 + n2.a * .5) * near; sn = mix(sn, vec3(.30, .28, .25), lit * .10);
         diffuseColor.rgb = mix(sn, rc, rk_); { float bd = smoothstep(800., 985., abs(p.x) + (n4.b - .5) * 110. * (1. - smoothstep(930., 985., abs(p.x)))); if (bd > 0.) { vec4 rf = relief(p); vec3 wn, wc = wall(vW, rf, wn); sh_.z = mix(sh_.z, rf.z, bd); diffuseColor.rgb = mix(diffuseColor.rgb, wc, bd); nW_ = normalize(mix(nW_, wn, bd)); } }
         // sparkle: random facets that catch the sun
@@ -181,7 +190,7 @@ export class World {
         float nl = dot(nW_, uSunDir), k = 1. - rk_; float vis = sunK * sh_.z; vis *= mix(1.6, 1., ts_);
         reflectedLight.directDiffuse += k * vis * uSunCol * diffuseColor.rgb * .318 * (max(0., (nl + .30) / 1.30) - max(0., nl)) * vec3(.50, .66, .85) * .75;
         reflectedLight.directSpecular *= mix(.55, .8, mk_.b) * k + rk_ * .5; float mu = max(dot(normalize(vRel), uSunDir), 0.); reflectedLight.directSpecular += k * vis * uSunCol * (glint_ * 9. + .05 * pow(mu, 5.) * pow(1. - max(dot(nW_, -normalize(vRel)), 0.), 3.)); }`,
-      hook: s => { s.fragmentShader = s.fragmentShader.replace('#include <aomap_fragment>', `float aoT = mix(1., sh_.w, .85); vec2 td; reflectedLight.indirectDiffuse *= aoT * (1. - .30 * clamp(tr_.r * 6., 0., 1.)); reflectedLight.indirectSpecular *= aoT * .5; reflectedLight.indirectDiffuse *= mix(vec3(1.), vec3(.90, .96, 1.06), 1. - rk_);`); } });
+      hook: s => { s.fragmentShader = s.fragmentShader.replace('#include <aomap_fragment>', `float aoT = mix(1., sh_.w, .85) * mix(1., .62 + .70 * min(cv_, .6), 1. - rk_); vec2 td; reflectedLight.indirectDiffuse *= aoT * (1. - .30 * clamp(tr_.r * 6., 0., 1.)); reflectedLight.indirectSpecular *= aoT * .5; reflectedLight.indirectDiffuse *= mix(vec3(1.), vec3(.90, .96, 1.06), 1. - rk_);`); } });
     this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.receiveShadow = true; this.mesh.renderOrder = 1;   /* near things first: what they hide is never shaded */ this.scene.add(this.mesh);
     // coarse min/max pyramid for culling
     this.mm = []; for (let l = 4; l <= 2048; l *= 2) { const w = 2048 / l, h = 4096 / l, a = new Float32Array(w * h * 2); this.mm.push(a); if (l === 4) { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { let mn = 1e9, mx = -1e9; for (let b = 0; b <= 2; b++) for (let c = 0; c <= 2; c++) { const v = this.h[Math.min(this.nz - 1, j * 2 + b) * this.nx + Math.min(this.nx - 1, i * 2 + c)]; if (v < mn) mn = v; if (v > mx) mx = v; } a[(j * w + i) * 2] = mn - 1; a[(j * w + i) * 2 + 1] = mx + 1; } } else { const q = this.mm[this.mm.length - 2], W = w * 2; for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { let mn = 1e9, mx = -1e9; for (let b = 0; b < 2; b++) for (let c = 0; c < 2; c++) { const k = ((j * 2 + b) * W + i * 2 + c) * 2; mn = Math.min(mn, q[k]); mx = Math.max(mx, q[k + 1]); } a[(j * w + i) * 2] = mn; a[(j * w + i) * 2 + 1] = mx; } } }

@@ -3,10 +3,10 @@ import * as THREE from 'three';
 import { U, NOISE, Pass } from './shared.js';
 
 export const TIMES = {
-  dawn:   { name: 'First light', key: -.48, el: 10, az: -62, haze: 5e-5, valley: 1, cirrus: .75, exposure: 0.66, sun: 1, wind: 2.5, temp: -14, tone: [1.035, .995, .975] },
-  noon:   { name: 'Bluebird', key: -.41, el: 22, az: -52, haze: 2.6e-5, valley: .55, cirrus: .35, exposure: 0.4, sun: 1, wind: 2, temp: -6, tone: [.995, 1.0, 1.01] },
-  golden: { name: 'Golden hour', el: 11.5, az: 64, haze: 8e-5, valley: 1, cirrus: .9, exposure: 0.66, sun: 1, wind: 3, temp: -9, tone: [1.085, .985, .885] },
-  storm:  { name: 'Whiteout', el: 24, az: 30, haze: 9e-5, valley: 1, cirrus: 1, exposure: 0.8, sun: .10, storm: 1, wind: 13, temp: -17, tone: [.95, 1, 1.05] },
+  dawn:   { name: 'First light', key: -.48, pre: .72, dust: 1, el: 10, az: -50, haze: 5e-5, valley: 1, cirrus: .75, exposure: 0.66, sun: 1, wind: 2.5, temp: -14, tone: [1.035, .995, .975] },
+  noon:   { name: 'Bluebird', key: -.41, pre: .58, dust: .75, el: 17, az: -38, haze: 3.0e-5, valley: .55, cirrus: .35, exposure: 0.4, sun: 1, wind: 2, temp: -6, tone: [.995, 1.0, 1.01] },
+  golden: { name: 'Golden hour', pre: .68, dust: 1.25, el: 12, az: 46, haze: 8e-5, valley: 1, cirrus: .9, exposure: 0.66, sun: 1, wind: 3, temp: -9, tone: [1.085, .985, .885] },
+  storm:  { name: 'Whiteout', pre: .8, dust: 0, el: 24, az: 30, haze: 9e-5, valley: 1, cirrus: 1, exposure: 0.8, sun: .10, storm: 1, wind: 13, temp: -17, tone: [.95, 1, 1.05] },
 };
 const R = THREE.MathUtils.degToRad;
 
@@ -46,11 +46,11 @@ export class Sky {
     this.s = new THREE.Scene(); this.s.add(new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.ShaderMaterial({ side: THREE.BackSide, vertexShader: vs, fragmentShader: SKY, uniforms: this.u, depthWrite: false })));
     this.disc = { value: 1 };
     this.dome = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false, uniforms: { uSkyCube: U.uSkyCube, uSunDir: U.uSunDir, uSunCol: U.uSunCol, uDisc: this.disc },
+      side: THREE.BackSide, depthWrite: false, uniforms: { uSkyCube: U.uSkyCube, uSunDir: U.uSunDir, uSunCol: U.uSunCol, uDisc: this.disc, uDust: U.uDust },
       vertexShader: 'varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.); gl_Position = p.xyww; }',
-      fragmentShader: `uniform samplerCube uSkyCube; uniform vec3 uSunDir, uSunCol; uniform float uDisc; varying vec3 vD;
+      fragmentShader: `uniform samplerCube uSkyCube; uniform vec3 uSunDir, uSunCol; uniform float uDisc, uDust; varying vec3 vD;
         void main(){ vec3 d = normalize(vD); vec3 c = textureLod(uSkyCube, vec3(d.x, max(d.y, .012), d.z), 0.).rgb; float a = acos(clamp(dot(d, uSunDir), -1., 1.));
-        c += uSunCol * uDisc * (14. * smoothstep(.0085, .0065, a) + .10 * exp(-a * 26.) + .03 * exp(-a * 7.)); gl_FragColor = vec4(c, 1.); }` }));
+        c += uSunCol * uDisc * (14. * smoothstep(.0085, .0065, a) + .10 * exp(-a * 26.) + .03 * exp(-a * 7.) + .020 * uDust * 3850. * exp(-a * 3.4)); gl_FragColor = vec4(c, 1.); }` }));
     this.dome.frustumCulled = false; this.dome.renderOrder = 3; scene.add(this.dome);
   }
   set(key) {
@@ -60,13 +60,13 @@ export class Sky {
     // sun colour after the atmosphere (matches the shader's extinction)
     const m = 1 / (Math.sin(el) + .15 * Math.pow(t.el + 3.885, -1.253)) * .74, T = [5.8e-6, 13.5e-6, 33.1e-6].map((b, i) => Math.exp(-(b * 8000 * m + 5.5e-6 * 1200 * m * .6 + [.65e-6, 1.88e-6, .085e-6][i] * 15000 * m)));
     U.uSunCol.value.set(...T).multiplyScalar(19 * t.sun);
-    U.uHaze.value.set(t.haze, 1700, 1400, st * 3.4e-3); U.uValley.value.set(7e-3 * t.valley, 1480, 60, st ? .9 : 1.12);
+    U.uHaze.value.set(t.haze, 1700, 1400, st * 3.4e-3); U.uValley.value.set(7e-3 * t.valley, 1480, 60, st ? .9 : 1.12); U.uDust.value = 2.6e-4 * t.dust;
     this.cc.update(this.r, this.s); U.uSkyCube.value = this.rt.texture;
     // the same sky as nine numbers for everything matte
     if (!this.shP) { this.shT = new THREE.WebGLRenderTarget(9, 1, { type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false }); this.shP = new Pass(`uniform samplerCube uSkyCube; void main(){ int k = int(gl_FragCoord.x); vec3 s = vec3(0.); for (int i = 0; i < 384; i++) { float y = 1. - (float(i) + .5) / 192., r = sqrt(1. - y * y), a = float(i) * 2.399963; vec3 d = vec3(cos(a) * r, y, sin(a) * r);
       float b = k == 0 ? .079577 : k == 1 ? .159155 * d.y : k == 2 ? .159155 * d.z : k == 3 ? .159155 * d.x : k == 4 ? .298415 * d.x * d.y : k == 5 ? .298415 * d.y * d.z : k == 6 ? .298415 * d.x * d.z : k == 7 ? .024868 * (3. * d.z * d.z - 1.) : .074604 * (d.x * d.x - d.y * d.y); s += min(textureLod(uSkyCube, d, 6.).rgb, 60.) * b; } gl_FragColor = vec4(s * 12.56637 / 384., 1.); }`, { uSkyCube: U.uSkyCube }); }
-    { const b = new Float32Array(36), q = U.uSH.value, k = st ? 1.05 : .80; this.shP.render(this.r, this.shT); this.r.setRenderTarget(null); this.r.readRenderTargetPixels(this.shT, 0, 0, 9, 1, b); if (b[0] > 0 && Number.isFinite(b[0])) q.forEach((v, i) => v.set(b[i * 4], b[i * 4 + 1], b[i * 4 + 2]).multiplyScalar(k)); else { q.forEach(v => v.set(0, 0, 0)); q[0].set(.30, .34, .42).multiplyScalar(k); q[1].set(-.05, .0, .06); } }
-    if (this.env) this.env.dispose(); this.env = this.pm.fromCubemap(this.rt.texture); this.scene.environment = this.env.texture; this.scene.environmentIntensity = st ? 1.05 : .80;
+    { const b = new Float32Array(36), q = U.uSH.value, k = st ? 1.05 : .54; this.shP.render(this.r, this.shT); this.r.setRenderTarget(null); this.r.readRenderTargetPixels(this.shT, 0, 0, 9, 1, b); if (b[0] > 0 && Number.isFinite(b[0])) q.forEach((v, i) => v.set(b[i * 4], b[i * 4 + 1], b[i * 4 + 2]).multiplyScalar(k)); else { q.forEach(v => v.set(0, 0, 0)); q[0].set(.30, .34, .42).multiplyScalar(k); q[1].set(-.05, .0, .06); } }
+    if (this.env) this.env.dispose(); this.env = this.pm.fromCubemap(this.rt.texture); this.scene.environment = this.env.texture; this.scene.environmentIntensity = st ? 1.05 : .54;
     // camera white balance: judged on sunlit snow, then leaned towards the mood of the hour
     const c = U.uSunCol.value, sk = st ? [.50, .55, .62] : [.15, .23, .36], e = [c.x, c.y, c.z].map((v, i) => v * Math.max(.05, U.uSunDir.value.y) * .318 + sk[i]), l = e[0] * .2126 + e[1] * .7152 + e[2] * .0722, w = e.map((v, i) => (t.tone[i] * l / v)), wl = w[0] * .2126 + w[1] * .7152 + w[2] * .0722; this.wb = w.map(v => v / wl);
     return t;
