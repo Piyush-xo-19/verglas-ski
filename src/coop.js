@@ -20,7 +20,7 @@ class Ghost extends Skier {
 }
 
 class Friend {
-  constructor(co, p) { this.co = co; this.p = p; const g = co.g; this.s = new Ghost(g.world, g.forest); this.s.wind = g.sk.wind; this.i = { ...g.zero }; this.off = V(); this.st = 'menu'; this.t = 0; this.acc = 0; this.pts = 0; this.gi = 0; this.prog = 0; this.took = new Set(); this.res = null; this.rig = null; this.age = 60; this.vis = false; this.park(); this.el = co.tag(); this.dot = document.createElement('i'); $('#prog').append(this.dot); this.dress(); co.body(this);
+  constructor(co, p) { this.co = co; this.p = p; const g = co.g; this.s = new Ghost(g.world, g.forest); this.s.wind = g.sk.wind; this.i = { ...g.zero }; this.off = V(); this.st = 'menu'; this.t = 0; this.acc = 0; this.pts = 0; this.gi = 0; this.prog = 0; this.took = new Set(); this.res = null; this.rig = null; this.age = 60; this.vis = false; this.park(); this.el = co.tag(); this.dot = document.createElement('i'); $('#prog').append(this.dot); this.dress();
     const on = this.s.on; on.land = e => { const k = clamp(e.vn / 9, 0, 1.3); if (this.near(90)) this.puff(12 + k * 40, 1.2 + k * 2.4, .5 + .5 * k); }; on.crash = () => { if (this.near(120)) this.puff(56, 3, .9); };
   }
   get name() { return this.p.name; }
@@ -39,6 +39,7 @@ class Friend {
   }
   set(f, mode) { const s = this.s; s.c.set(f[0], f[1], f[2]); s.v.set(f[3], f[4], f[5]); let k = 6; for (const q of F1) s[q] = f[k++]; s.q.set(f[k++], f[k++], f[k++], f[k++]); if (s.q.lengthSq() < .5) s.q.identity(); s.q.normalize(); s.L.set(f[k++], f[k++], f[k++]); s.mode = mode; s.speed = s.v.length(); s.invuln = 0; s.bal = 1; }
   frame(dt) {
+    if (!this.rig && !this.busy && performance.now() > (this.again || 0)) this.co.body(this);   // nobody rides without a body
     const g = this.co.g, s = this.s, r = this.rig, cam = g.cam.position; this.quiet = performance.now() - (this.got || 0) > 1600; let idle = 0, live = false;
     if (this.st === 'menu') { idle = 1; const [x, z] = this.co.slot(this.p.id); if (this.parked !== `${x},${z}`) this.park(); }
     else if (this.st === 'count') idle = .6; else if (s.mode === 'crash') live = true;
@@ -79,13 +80,13 @@ export class Coop {
   enter(code) { this.run = null; this.slept = 0; this.net.join(code, { ...this.g.store.me }); try { history.replaceState(null, '', `?room=${code}`); } catch { /* sandboxed */ } }
   quit() { this.net.leave(); this.run = null; try { history.replaceState(null, '', location.pathname); } catch { /* sandboxed */ } this.g.rig.suit(SUITS[this.g.store.me.col & 7][1]); if (this.g.state === 'menu') this.g.place(); }
   status(s) { const g = this.g; if (s === 'in') { this.dress(); if (g.state === 'menu') { if (this.was !== 'in' && this.was !== 'lost') g.place(); if (['coop', 'title', 'setup'].includes(g.ui.name)) g.ui.show('lobby'); } } else if (s === 'off' || s === 'fail' || s === 'full' || s === 'moved') { for (const f of [...this.F.values()]) this.leave(f.p); if (g.state === 'menu' && ['lobby', 'coop'].includes(g.ui.name)) g.ui.show('coop'); } this.was = s; this.ui(); }
-  join(p) { this.F.set(p.id, new Friend(this, p)); const g = this.g; this.hi(p); if (this.net.state === 'in' && performance.now() - (this.t0 ||= performance.now()) > 1500) g.ui.pal(`${p.name} is here`, p.id); if (g.state === 'menu') g.place(); }
+  join(p) { const f = new Friend(this, p); this.F.set(p.id, f); this.body(f); /* only now: a body that is kept ready is handed over at once, and only to somebody who is on the list */ const g = this.g; this.hi(p); if (this.net.state === 'in' && performance.now() - (this.t0 ||= performance.now()) > 1500) g.ui.pal(`${p.name} is here`, p.id); if (g.state === 'menu') g.place(); }
   leave(p) { const f = this.F.get(p.id); if (!f) return; const h = this.host; this.F.delete(p.id); f.gone(); if (this.net.room) this.g.ui.pal(`${p.name} left`, p.id); this.settle(); void h; if (this.g.state === 'menu') this.g.place(); }
   hi(p) { const g = this.g; this.net.send({ k: 'hi', st: this.st(), took: [...this.took], res: this.mine, run: this.run && { n: this.run.n, at: this.run.at, ids: this.run.ids, sel: this.run.sel }, sel: { ...g.sel } }, p); }
   st() { const s = this.g.state; return s === 'pause' ? this.g.prev === 'menu' ? 'menu' : 'pause' : s === 'replay' ? 'finish' : s; }
   dress() { this.g.rig.suit(SUITS[this.colour(this.net.you)][1]); for (const f of this.F.values()) f.dress(); }
   /** a body for a friend; loading one takes a moment, so bodies are kept for the next */
-  async body(f) { let r = this.pool.pop(); if (!r) { try { r = await this.make(); } catch { return; } } if (this.F.get(f.p.id) !== f) { r.visible(false, false); this.pool.push(r); return; } r.visible(false, false); r.fxs = {}; r.sp = {}; r.fr = r.rag = null; f.rig = r; f.vis = false; f.dress(); }
+  async body(f) { let r = this.pool.pop(); if (!r) { f.busy = 1; try { r = await this.make(); } catch { f.busy = 0; f.again = performance.now() + 2000; return; } f.busy = 0; } if (this.F.get(f.p.id) !== f) { r.visible(false, false); this.pool.push(r); return; } r.visible(false, false); r.fxs = {}; r.sp = {}; r.fr = r.rag = null; f.rig = r; f.vis = false; f.dress(); }
   hear(p, m) {
     const g = this.g, f = this.F.get(p.id); if (!f) return; const boss = () => this.who()[0]?.id === p.id;
     if (m.k === 'hi') { if (Array.isArray(m.took)) f.took = new Set(m.took.filter(Number.isInteger)); f.res = m.res || null; if (typeof m.st === 'string' && ST.includes(m.st)) { f.st = m.st; } if (boss()) { if (m.run && !this.run) this.run = { n: m.run.n, at: +m.run.at, ids: (m.run.ids || []).map(Number), sel: m.run.sel, late: 1 }; if (m.sel && g.state === 'menu') this.apply(m.sel); } this.ui(); }
@@ -152,7 +153,7 @@ export class Coop {
   tags() {
     const g = this.g, c = g.cam, show = this.on && ['menu', 'count', 'run', 'finish', 'pause'].includes(g.state) && (g.state !== 'menu' || g.ui.name === 'lobby') && !(g.state === 'pause'); const p = this._p ||= V(), W = innerWidth, H = innerHeight, mph = g.store.set.mph;
     for (const f of this.F.values()) {
-      const e = f.el, s = f.s, d = s.c.distanceTo(g.sk.c); f.dot.hidden = !(this.on && f.st !== 'menu'); f.dot.style.setProperty('--p', `${(f.prog * 100).toFixed(1)}%`); if (!show || f.st === 'menu' && g.state !== 'menu') { if (!e.hidden) e.hidden = true; continue; } if (e.hidden) e.hidden = false;
+      const e = f.el, s = f.s, d = s.c.distanceTo(g.sk.c); f.dot.hidden = !(this.on && f.st !== 'menu'); f.dot.style.setProperty('--p', `${(f.prog * 100).toFixed(1)}%`); if (!show || f.st === 'menu' && g.state !== 'menu' || g.ui.name === 'watch' && g.watch === f) { if (!e.hidden) e.hidden = true; continue; } if (e.hidden) e.hidden = false;
       if (f.vis && f.rig) p.copy(f.rig.P.head.p); else p.copy(s.c).add(f.off); p.y += f.vis ? .42 : 1.3; const cz = -(p.clone().applyMatrix4(c.matrixWorldInverse).z); p.project(c); let x = p.x * W / 2, y = -p.y * H / 2; const back = cz < .1; if (back) { x = -x; y = Math.abs(y) + H; } const mx = W / 2 - 74, my = H / 2 - 64, k = Math.max(Math.abs(x) / mx, Math.abs(y) / my), out = back || k > 1; if (out) { if (g.state === 'finish' || g.state === 'menu') { e.hidden = true; continue; } x /= k; y /= k; }
       const t = f.st === 'pause' ? 'paused' : f.quiet && f.st !== 'menu' ? 'no signal' : f.st === 'finish' || f.res ? g.sel.event === 'slab' && f.res?.pts < 5e4 ? 'caught' : 'down' : s.mode === 'crash' ? 'fell' : f.st === 'menu' ? '' : d < 12 || g.state === 'finish' ? '' : d < 1000 ? `${Math.round(mph ? d * 1.0936 : d)} ${mph ? 'yd' : 'm'}` : mph ? `${(d / 1609).toFixed(1)} mi` : `${(d / 1000).toFixed(1)} km`; if (e._n !== f.name) { e._n = f.name; e.children[1].textContent = f.name; } if (e._t !== t) { e._t = t; e.children[2].textContent = t; } e.classList.toggle('out', out); if (out) e.style.setProperty('--r', `${Math.atan2(y, x).toFixed(2)}rad`); e.style.transform = `translate(${(W / 2 + x).toFixed(1)}px,${(H / 2 + y).toFixed(1)}px)`;
     }

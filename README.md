@@ -55,13 +55,14 @@ Every event runs on each of the three lines, at dawn, noon, golden hour or in a 
 
 ## Riding with friends
 
-Choose *Ride with friends*, open a room and send the link. Whoever opens it stands next to you at the start hut; up to four can ride together. With a code instead of the link, use *Join by code*, which also works from a controller.
+Choose *Ride with friends*, open a room and send the link. Whoever opens it stands next to you at the start hut; up to five can ride together. With a code instead of the link, use *Join by code*, which also works from a controller.
 
 - **The host** (whoever has been in the room longest) picks the event, the line and the light, and starts for everybody. All countdowns end at the same moment. If the host leaves, the next one takes over.
 - **Free ride:** the points of the team add up. There are extra points for riding side by side and for landing a trick while a friend is in the air too.
-- **Downhill and giant slalom:** a gate counts as soon as anybody takes it. The time stops when the last one is down, plus two seconds for each gate that nobody took. Team bests are kept separately for two, three and four riders.
+- **Downhill and giant slalom:** a gate counts as soon as anybody takes it. The time stops when the last one is down, plus two seconds for each gate that nobody took. Team bests are kept separately for each number of riders.
 - **Avalanche:** it hunts whoever is last. If all of you get away, the time of the slowest counts, otherwise how far the team came on average.
 - **On the snow:** friends are solid. Lean on each other and you both get pushed, run into somebody fast and you fall. Close behind another skier the air drags less.
+- **Down or caught:** ride along with whoever is still on the way. Switch between friends and cameras; the results come when everybody is down.
 - **Late or lost:** join a run that has already started, and in free ride use *Drop in beside* in the pause menu to get back to a friend. Pausing only stops you.
 
 Each game simulates its own skier. Where he is goes to the others about twenty times a second, and they run the same physics in between, so a friend's turns, jumps and falls are real there too. The players connect to each other directly (WebRTC), as in most peer-to-peer games, which means that their devices exchange network addresses. Where a direct connection is not possible, the messages go through the server. The server only introduces the players of a room to each other and stores nothing but the room for as long as somebody is in it.

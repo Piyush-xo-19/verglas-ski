@@ -14,7 +14,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { WebSocketServer } from 'ws';
 
-const MAX = 4, SIZE = 16384, ALIVE = 9000, me = randomBytes(6).toString('hex');
+const MAX = 5, SIZE = 16384, ALIVE = 9000, me = randomBytes(6).toString('hex');
 const clean = (s, n) => String(s ?? '').normalize('NFC').replace(/[\p{C}\p{Zl}\p{Zp}<>&"'`]/gu, '').replace(/\s+/g, ' ').trim().slice(0, n);
 const idOf = tok => { const h = createHash('sha256').update(tok).digest(); return h.readUInt32BE(0) || 1; };
 const okOrigin = (q, own) => { const o = q.headers.origin; if (!o || o === 'null') return true; try { const h = new URL(o); return h.host === q.headers.host || h.hostname === 'localhost' || h.hostname === '127.0.0.1' || own.includes(h.host); } catch { return false; } };
