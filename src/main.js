@@ -4,6 +4,7 @@ import { World, gz } from './world.js';
 import { Life } from './life.js';
 import { Village } from './village.js';
 import { Obstacles } from './obstacles.js';
+import { Slab } from './slab.js';
 import { Sky, TIMES } from './sky.js';
 import { Forest } from './forest.js';
 import { Props } from './props.js';
@@ -42,8 +43,8 @@ async function boot() {
   const scene = new THREE.Scene(), world = new World(r, scene, load), village = new Village(world, await gz('assets/village.bin', load)), obst = village.obst = new Obstacles(village); world.keep = t => !Props.clear(t.x, t.z) && !village.clear(t.x, t.z) && !obst.clear(t.x, t.z); world.sculpt = () => village.sculpt(); await world.init(); await idle(); const sky = new Sky(r, scene), post = new Post(r);
   const sun = new THREE.DirectionalLight(0xffffff, 1); scene.add(sun, sun.target); sun.castShadow = true; Object.assign(sun.shadow.camera, { near: 1, far: 420 }); sun.shadow.bias = -.0004; sun.shadow.normalBias = .03;
   await dawn.step(.57, 900, 'Planting the forest'); const forest = new Forest(r, scene, world, await glb('nature.glb'), await tex('bough.webp', true)); await dawn.step(.66, 1500, 'Waxing the skis'); const T = {}; for (const k of ['jacket_c', 'jacket_n', 'jacket_o', 'pants_c', 'pants_n', 'pants_o', 'head_c', 'head_n', 'head_o', 'ski_c']) T[k] = await tex(k + '.webp', false); const meta = await json('skier.json'), sk0 = await glb('skier.glb'), rig = await new Rig(scene, sk0, meta, T, world).lods(sk0.parser); rig.main = true; post.track(rig); try { await Promise.all([document.fonts.load('600 40px "Barlow Condensed"'), document.fonts.load('500 40px "Barlow Condensed"')]); } catch { /* fallback font */ }
-  const crowd = []; (await glb('crowd.glb')).scene.traverse(o => { if (o.isMesh) crowd.push(Props.dyed(o)); }); await village.build(scene, await tex('trim_c.webp', false), await tex('trim_n.webp', false)); obst.build(scene, forest); const props = new Props(scene, world, crowd, village); village.life = new Life(village, props); const fx = new Fx(scene, world); await dawn.step(.77, 2200, 'First light');
-  const game = window.__game = new Game({ r, scene, world, forest, village, obst, sky, post, sun, rig, props, fx, audio, input, ui: Object.assign(ui, { g: null }), store, quality: TIERS.high, onsave: save, show: null }); 
+  const crowd = []; (await glb('crowd.glb')).scene.traverse(o => { if (o.isMesh) crowd.push(Props.dyed(o)); }); await village.build(scene, await tex('trim_c.webp', false), await tex('trim_n.webp', false)); obst.build(scene, forest); const props = new Props(scene, world, crowd, village); village.life = new Life(village, props); const fx = new Fx(scene, world), slab = new Slab(world, scene); await dawn.step(.77, 2200, 'First light');
+  const game = window.__game = new Game({ r, scene, world, forest, village, obst, sky, post, sun, rig, props, fx, slab, audio, input, ui: Object.assign(ui, { g: null }), store, quality: TIERS.high, onsave: save, show: null }); 
   { let n = ''; try { const gl = r.getContext(), e = gl.getExtension('WEBGL_debug_renderer_info'); n = String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); } catch { /* hidden by the browser */ } const a = /^ANGLE \((.*)\)$/.exec(n); if (a) n = a[1].split(', ')[1] || a[1]; game.gpu = n.replace(/ANGLE Metal Renderer: |\s*(\(0x[0-9a-f]+\)|Direct3D.*|OpenGL.*|vs_\d.*|\/PCIe.*)/gi, '').replace(/\((R|TM)\)/gi, '').trim(); game.shared = /intel(?!.*arc)|radeon graphics|radeon vega|swiftshader|basic render|llvmpipe/i.test(game.gpu); }
   // a friend's body: the same mesh and textures once more, with bones and colours of its own
   const body = async () => { const b = new Rig(scene, await glb('skier.glb'), meta, T, world).share(rig); post.track(b); return b; };

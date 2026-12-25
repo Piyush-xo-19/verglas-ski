@@ -7,7 +7,7 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), G = { x: 0, z: 0 
 const dice = s => () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const smax = (a, b, k) => { const q = Math.max(k - Math.abs(a - b), 0) / k; return Math.max(a, b) + q * q * k / 4; };
 // how low and how high the body reaches: a tuck makes it short
-const feet = s => s.c.y - (s.mode === 'ground' ? s.leg : .80), head = s => s.c.y + lerp(.82, .48, s.tuck);
+const feet = s => s.c.y - (s.mode === 'ground' ? s.leg : .80), head = s => s.c.y + lerp(.82, .48, s.tuck) - (s.mode === 'ground' ? (1 - Math.cos(s.phi)) * 1.5 : 0);   // whoever leans into a turn is lower as well
 const frame = o => { o.co = Math.cos(o.ry); o.si = Math.sin(o.ry); return o; }, L0 = [0, 0], local = (o, x, z) => { const dx = x - o.x, dz = z - o.z; L0[0] = dx * o.co - dz * o.si; L0[1] = dx * o.si + dz * o.co; return L0; };
 const box = (o, u0, u1, w0, w1, m = 1) => { let a = 1e9, b = -1e9, c = 1e9, d = -1e9; for (const u of [u0, u1]) for (const w of [w0, w1]) { const x = o.x + u * o.co + w * o.si, z = o.z - u * o.si + w * o.co; a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, z); d = Math.max(d, z); } o.x0 = a - m; o.x1 = b + m; o.z0 = c - m; o.z1 = d + m; };
 
@@ -185,9 +185,11 @@ export class Obstacles {
   gun() { }
   // ---- in play
   /** a race clears the course. Everything stands again */
-  set(ev) { const on = this.free = ev === 'free'; for (const i of this.items) i.on = on || !!i.keep; for (const o of this.all) { o.on = on || !!o.keep; o.reset?.(); } for (const m of this.fields) m.visible = on; this.bits?.clear(); if (this.lights) this.lights.visible = on; if (this.plume) this.plume.visible = on; }
+  set(ev) { const on = this.free = ev === 'free' || ev === 'slab'; for (const i of this.items) i.on = on || !!i.keep; for (const o of this.all) { o.on = on || !!o.keep; o.reset?.(); } for (const m of this.fields) m.visible = on; this.bits?.clear(); if (this.lights) this.lights.visible = on; if (this.plume) this.plume.visible = on; }
   /** is the way open from here: nothing around, nothing right ahead for L metres */
   open(x, z, yaw, L = 20) { const s = Math.sin(yaw), c = Math.cos(yaw); for (const o of this.all) if (o.on && o.haz && o.z1 > z - 4 && o.z0 < z + L + 2) for (let q = 0; q <= L; q += 2) { const R = q ? .9 : 2.5, a = x + s * q, b = z + c * q; if (a > o.x0 - R + 1 && a < o.x1 + R - 1 && b > o.z0 - R && b < o.z1 + R) return false; } return true; }
+  /** a beam or a trunk that this skier is heading for */
+  ahead(s) { const v = s.speed; if (v < 5) return null; for (const o of this.all) if (o instanceof Bar && o.z0 > s.c.z + 3 && o.z0 < s.c.z + v * 2.6) { const t = ((o.a.z + o.b.z) / 2 - s.c.z) / Math.max(1, s.v.z), x = s.c.x + s.v.x * t; if (x > o.x0 && x < o.x1) return o; } return null; }
   /** the nearest place to p to start again from with an open way */
   way(p, r) {
     if (!this.free || this.open(p.x, p.z, p.yaw)) return p; const w = this.w, R = w.routes[r]; for (const b of [0, 8, 16, 28, 44]) { const z = Math.max(50, p.z - b), t = (this.X(r, z + 4) - this.X(r, z - 4)) / 8, c = this.X(r, z), half = w.routeW(R, z) - 3, d0 = clamp(p.x - c, -half, half), yaw = Math.atan(t); for (const d of [0, 3, -3, 6, -6, 9, -9, 12, -12, 16, -16]) { const x = c + d0 + d; if (Math.abs(d0 + d) > half || w.bare(x, z) > .3) continue; if (this.open(x, z, yaw)) return { x, z, yaw }; } } return p;

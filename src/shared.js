@@ -8,12 +8,13 @@ export const U = {
   uShade: { value: null }, uDust: { value: 0 }, uSnowA: { value: null }, uSnowB: { value: null }, uTreeShade: { value: null }, uH: { value: null }, uMask: { value: null }, uFar: { value: null }, uFarN: { value: null }, uNoise: { value: null },
   uHaze: { value: new THREE.Vector4(5.5e-5, 1700, 1400, 0) },     // density, base height, scale height, extra uniform fog
   uValley: { value: new THREE.Vector4(6e-3, 1500, 55, 1) },       // valley cloud: density, top, softness, brightness
+  uPow: { value: new THREE.Vector4(1, 1, 1, 0) },                   // powder thrown into the air by an avalanche: its colour, and how much of it
   uWind: { value: new THREE.Vector2(3, 1) }, uFocus: v3(), uShadowR: { value: 50 },
   uTrailN: { value: null }, uTrailF: { value: null }, uTrailC: { value: new THREE.Vector4(0, 0, 40, 400) }, uSnowfall: { value: 0 }, uFrame: { value: 0 }, uPix: { value: 1 }, uThin: v3(1, 1, 0), uSH: { value: Array.from({ length: 9 }, () => new THREE.Vector3()) },
 };
 
 export const AIR = /* glsl */`
-uniform samplerCube uSkyCube; uniform vec3 uSunDir, uSunCol; uniform vec4 uHaze, uValley; uniform float uDust;
+uniform samplerCube uSkyCube; uniform vec3 uSunDir, uSunCol; uniform vec4 uHaze, uValley, uPow; uniform float uDust;
 float layerTau(float beta, float base, float scale, float y0, float dy, float d) {
   float k = dy / scale; float a = beta * exp(-clamp((y0 - base) / scale, -6., 30.)) * d;
   return a * (abs(k) < 1e-3 ? 1. : (1. - exp(-clamp(k, -9., 30.))) / k);
@@ -28,7 +29,7 @@ vec3 applyAir(vec3 col, vec3 rel) {
   col = mix(inS, col, T1);
   { float m4 = mu * mu; m4 *= m4; float t3 = uDust * d / (1. + d * 4.5e-4); col = col * (1. - .30 * min(t3, 1.)) + uSunCol * t3 * (.012 + .10 * m4 + .34 * m4 * m4 * m4 * m4); }   // fine ice in the air lights up towards the sun
   vec3 cloud = (textureLod(uSkyCube, vec3(dir.x * .3, 1., dir.z * .3), 6.).rgb * .9 + uSunCol * (.055 + .16 * pow(mu, 6.))) * uValley.w;
-  return mix(mix(cloud, inS, 1. - exp(-t1 * .8)), col, exp(-t2));
+  col = mix(mix(cloud, inS, 1. - exp(-t1 * .8)), col, exp(-t2)); return uPow.w > 0. ? mix(uPow.rgb, col, exp(-uPow.w * d)) : col;
 }`;
 
 const LOCAL = /* glsl */`

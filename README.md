@@ -1,6 +1,6 @@
 # VERGLAS
 
-A cinematic downhill skiing game that runs in the browser (three.js, WebGL 2). Four kilometres of mountain, three lines, three events, and skis that are simulated rather than animated. Alone or with up to three friends on the same mountain. Plays on keyboard and mouse, controller or touch.
+A cinematic downhill skiing game that runs in the browser (three.js, WebGL 2). Four kilometres of mountain, three lines that meet in a village, four events, and skis that are simulated rather than animated. Alone or with up to three friends on the same mountain. Plays on keyboard and mouse, controller or touch.
 
 ## Play
 
@@ -24,7 +24,7 @@ A current Chrome, Edge, Firefox or Safari with hardware acceleration is needed. 
 
 If the game runs slowly, open Settings: it names the graphics card in use and the frame rate. Laptops with two graphics chips often give the browser the weak one. On Windows, go to Settings, System, Display, Graphics, add your browser and choose High performance.
 
-Trees, lift towers, rocks and the finish arch are solid. Bare rock in the snow takes your balance. If you lose the piste, an arrow at the top of the screen points the way back.
+Trees, houses, walls, lift towers, rocks and the finish arch are solid. Bare rock in the snow takes your balance. If you lose the piste, an arrow at the top of the screen points the way back.
 
 ## Controls
 
@@ -46,7 +46,8 @@ The mouse takes over steering as soon as it is moved, and A or D takes it back. 
 
 ## Events
 
-- **Free ride:** the whole mountain. Tricks, speed and near misses score, and chaining them builds a combo.
+- **Free ride:** the whole mountain, with things in the way: straw bales that burst, trees brought down by the wind, beams to duck under (hold the tuck) or clear, ice, timber galleries, a roof to jump from. Tricks, speed, near misses and obstacles score, and chaining them builds a combo.
+- **Avalanche:** the slope above the hut lets go while you wait for the start. The same obstacles are in the way, the snow is behind you, and the clock shows how far. It gathers speed on its way down and spreads out ahead of itself on both sides, so stay near the middle of the run. Whoever is still in front of it at the village has got away; otherwise the metres count.
 - **Downhill:** thirteen wide gates over 3.9 km. A clean tuck passes 150 km/h.
 - **Giant slalom:** forty-four gates on the upper mountain. Each missed gate costs two seconds.
 
@@ -59,6 +60,7 @@ Choose *Ride with friends*, open a room and send the link. Whoever opens it stan
 - **The host** (whoever has been in the room longest) picks the event, the line and the light, and starts for everybody. All countdowns end at the same moment. If the host leaves, the next one takes over.
 - **Free ride:** the points of the team add up. There are extra points for riding side by side and for landing a trick while a friend is in the air too.
 - **Downhill and giant slalom:** a gate counts as soon as anybody takes it. The time stops when the last one is down, plus two seconds for each gate that nobody took. Team bests are kept separately for two, three and four riders.
+- **Avalanche:** it hunts whoever is last. If all of you get away, the time of the slowest counts, otherwise how far the team came on average.
 - **On the snow:** friends are solid. Lean on each other and you both get pushed, run into somebody fast and you fall. Close behind another skier the air drags less.
 - **Late or lost:** join a run that has already started, and in free ride use *Drop in beside* in the pause menu to get back to a friend. Pausing only stops you.
 
@@ -83,10 +85,14 @@ The one helping hand is *Landing assist*, which gently lines the skis up with th
 | --- | --- |
 | `src/` | Game code, plain ES modules with no build step |
 | `src/dawn.js` | The loading screen: day breaks on the mountain as the game arrives |
+| `src/village.js`, `src/kit.js`, `src/life.js` | The village: where its houses stand, how they are drawn in few passes, smoke, lights and people |
+| `src/obstacles.js`, `src/solid.js` | What stands in the way, and everything a skier can run into |
+| `src/slab.js` | The avalanche: how it moves and how its cloud is built |
 | `src/net.js`, `src/coop.js` | Connection between players; friends, team runs and results |
 | `server/rooms.js`, `api/ws.js` | The co-op server: rooms and message passing over WebSocket, run as a Vercel Function |
 | `assets/` | Packed skier, trees, terrain and textures |
 | `tools/` | Blender and numpy scripts that generate everything in `assets/` |
+| `tools/village.py`, `tools/things.py`, `tools/trim.py` | Blender: the houses, the obstacles and the painted sheet of wood, stone and tiles they share |
 | `tools/dawn/` | Renders the pictures of the loading screen: the far range at first light and the skier on the ridge |
 | `tools/ski.py` | The skis: shape, binding and print |
 | `tools/fit.py` | Last touches to the clothes: no cloth running through itself, trousers stay under the jacket |
