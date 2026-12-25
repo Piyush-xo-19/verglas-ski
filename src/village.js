@@ -89,7 +89,7 @@ export class Village {
   hold(p, m = 1.1) { let s = 0; if (p.z > END || p.z < 3300 || this.lead(p.x, p.z) < .3) return 0; for (let i = 0; i < 4; i++) { const d = this.edge(p.x, p.z) + m; if (d <= .01) break; const gx = this.edge(p.x + .5, p.z) - this.edge(p.x - .5, p.z), gz = this.edge(p.x, p.z + .5) - this.edge(p.x, p.z - .5), l = Math.hypot(gx, gz) || 1; p.x -= gx / l * d; p.z -= gz / l * d; s += d; } return s; }
 
   async build(scene, col, nrm) {
-    const w = this.w, g = this.g = new THREE.Group(); scene.add(g); this.kit = new Kit(scene, this.models, kitMaterial(col, nrm)); this.far = { fence: 260, lamp: 420 };
+    const w = this.w, g = this.g = new THREE.Group(); scene.add(g); this.kit = new Kit(scene, this.models, kitMaterial(col, nrm)); this.kit.loose = kitMaterial(col, nrm, true); this.far = { fence: 260, lamp: 420 };
     this.snowM = matte({}, { key: 'bank', gloss: 0, vertPars: 'attribute float aO; varying float vO; varying vec3 vNw;', vertBegin: `vec3 transformed = position; vO = aO; vNw = normal;
       #ifdef USE_INSTANCING
       vNw = mat3(instanceMatrix) * normal;

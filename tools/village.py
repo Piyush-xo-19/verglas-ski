@@ -9,7 +9,7 @@ ROWS = [('log', 384), ('board', 384), ('stone', 384), ('win', 256), ('rail1', 14
 Y = {}; _y = 16.
 for _n, _h in ROWS: _y -= _h / 128; Y[_n] = (_y, _h / 128)
 V3 = lambda *a: np.array(a, 'f8'); UP = V3(0, 1, 0); unit = lambda a: a / (np.linalg.norm(a) + 1e-12); N3 = lambda p, k, s=0.: noise.noise(Vector((p[0] * k + s, p[1] * k, p[2] * k - s)))
-MISC = dict(snow=0, end=1, iron=2, red=3, cream=4, green=5, lamp=6, ice=7, brass=8, black=9, dust=10, glass=11, mortar=12)
+MISC = dict(snow=0, end=1, iron=2, red=3, cream=4, green=5, lamp=6, ice=7, brass=8, black=9, straw=10, glass=11, mortar=12)
 # windows on the sheet: the whole field, the frame with its glass, both shutters (metres from the lower left corner of the row)
 CELL = {k: ((c - 1, c + 1, .33, 1.75), (c - .53, c + .53, .33, 1.75), [(c - .995, c - .54, .35, 1.73), (c + .54, c + .995, .35, 1.73)]) for k, c in (('red', 1), ('redlit', 3), ('cream', 5))}
 CELL['green'] = ((14.02, 15.98, .47, 1.63), (14.54, 15.46, .49, 1.61), [(14.005, 14.52, .51, 1.59), (15.48, 15.995, .51, 1.59)])
@@ -385,7 +385,8 @@ def gate(b):
     b.gabled(-L, L, -.8, .8, h + 1.85, 36, .7, .0, .48, along='x', purlins=False, g=(False, False))
     for x in (-6.6, 6.6): b.lamps.append([x, h - .55, 0.]); q = V3(x, h - .72, 0); b.beam(q, q + UP * .34, .24, .24, up=V3(1, 0, 0), col='lamp'); b.beam(q + UP * .34, q + UP * .42, .33, .33, up=V3(1, 0, 0), col='iron'); b.beam(q + UP * .42, q + UP * .75, .03, .03, up=V3(1, 0, 0), col='iron')
 
-MODELS = dict(lodge=lodge, tower=tower, chalet=chalet, stadel=stadel, row=row, church=church, bridge=bridge, gate=gate, fence=fence, lamp=lamp)
+from things import THINGS, SLIM as THIN
+MODELS = dict(lodge=lodge, tower=tower, chalet=chalet, stadel=stadel, row=row, church=church, bridge=bridge, gate=gate, fence=fence, lamp=lamp, **THINGS)
 
 # ---------- light that reaches every corner: rays towards the sky, stopped by the house itself and the snow around it
 def openness(b, near, n=28, far=5.):
@@ -397,7 +398,7 @@ def openness(b, near, n=28, far=5.):
         o[q] = s / n
     return o[inv]
 
-SLIM = ('fence', 'lamp')      # no snow packed against these
+SLIM = ('fence', 'lamp', *THIN)      # no snow packed against these
 def bake(name):
     """one model at all its levels of detail, as bytes"""
     fn = MODELS[name]; near = B(0, 11); fn(near); L, data, at = [], [], 0

@@ -22,21 +22,26 @@ vec3 crust(vec3 w, vec3 n, float k, out float h) {
 /** light goes a little way into snow and comes out again next door: soft edges to the shade, a cool glow. sn: how much of the surface is snow */
 export const GLOW = sn => `{ vec3 sl = directLight.color * sunK; float nl = dot(nW_, uSunDir); reflectedLight.directDiffuse += ${sn} * sl * diffuseColor.rgb * .318 * (max(0., (nl + .30) / 1.30) - max(0., nl)) * vec3(.38, .50, .64); }`;
 
-export function kitMaterial(col, nrm) {
+/** loose: for pieces that move, which must not take their tint from where they are */
+export function kitMaterial(col, nrm, loose = false) {
   for (const t of [col, nrm]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; } col.colorSpace = THREE.SRGBColorSpace; col.repeat.set(65535 / 16384, 65535 / 16384);
-  return matte({ map: col }, { key: 'kit', gloss: 0, sun: 'bakedSun(wPos, 0.)', uniforms: { uTrimN: { value: nrm }, uLit },
-    vertPars: 'attribute vec4 aK; varying vec4 vK; varying vec3 vNw; varying vec2 vL;', vertBegin: 'vec3 transformed = position; vK = aK; vNw = normalize(mat3(instanceMatrix) * normal); vL = vec2(position.y, fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 4375.85453));',
-    fragPars: 'varying vec4 vK; varying vec3 vNw; varying vec2 vL; uniform sampler2D uTrimN, uNoise; uniform float uLit; vec3 nW_; vec4 tq_; float sn_, wp_;',
-    fragColor: `{ vec3 w = vRel + cameraPosition, N = normalize(vNw), dx = dFdx(vRel), dy = dFdy(vRel); vec2 ux = dFdx(vMapUv), uy = dFdy(vMapUv); tq_ = texture2D(uTrimN, vMapUv); vec4 q = texture2D(uNoise, w.xz * .31), g = texture2D(uNoise, vec2(w.x + w.z, w.y) * .23); float kd = vK.z * 4.; sn_ = step(.5, kd) * step(kd, 1.5);
+  return matte({ map: col }, { key: loose ? 'kitl' : 'kit', gloss: 0, sun: 'bakedSun(wPos, 0.)', uniforms: { uTrimN: { value: nrm }, uLit },
+    vertPars: 'attribute vec4 aK; varying vec4 vK; varying vec3 vNw; varying vec2 vL;', vertBegin: 'vec3 transformed = position; vK = aK; vNw = normalize(mat3(instanceMatrix) * normal); ' + (loose ? 'vL = vec2(-9., fract(sin(float(gl_InstanceID) * 12.9898) * 4375.85453));' : 'vL = vec2(position.y, fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 4375.85453));'),
+    fragPars: 'varying vec4 vK; varying vec3 vNw; varying vec2 vL; uniform sampler2D uTrimN, uNoise; uniform float uLit; vec3 nW_; vec4 tq_; float sn_, wp_, ic_;',
+    fragColor: `{ vec3 w = vRel + cameraPosition, N = normalize(vNw), dx = dFdx(vRel), dy = dFdy(vRel); vec2 ux = dFdx(vMapUv), uy = dFdy(vMapUv); tq_ = texture2D(uTrimN, vMapUv); vec4 q = texture2D(uNoise, w.xz * .31), g = texture2D(uNoise, vec2(w.x + w.z, w.y) * .23); float kd = vK.z * 4.; sn_ = step(.5, kd) * step(kd, 1.5); ic_ = step(1.5, kd);
       if (sn_ > .5) nW_ = normalize(N - vec3(q.r - .5, 0., q.g - .5) * .55 - vec3(0., g.g - .5, 0.) * .25);
       else { vec3 r1 = cross(dy, N), r2 = cross(N, dx), T = r1 * ux.x + r2 * uy.x, B = r1 * ux.y + r2 * uy.y; vec2 m = tq_.xy * 2. - 1.; float k = inversesqrt(max(max(dot(T, T), dot(B, B)), 1e-12)); nW_ = normalize((T * m.x - B * m.y) * k + N * sqrt(max(.05, 1. - dot(m, m)))); }
       // every house has weathered in its own way; snow settles on whatever faces the sky, and the wind packs it on the lower logs
       diffuseColor.rgb *= vK.y * 2. * mix(vec3(.82, .86, .92), vec3(1.16, 1.06, .94), vL.y); wp_ = smoothstep(.10, .17, tq_.b); float lie = smoothstep(.55, .85, nW_.y + (q.b - .5) * .4) * smoothstep(.40, .75, vK.x), stuck = smoothstep(.60, .72, g.b * .62 + q.a * .18 + .42 * exp(-max(vL.x, 0.) * 1.5)) * (1. - wp_) * step(-.5, vL.x) * vK.w; if (kd < .5) sn_ = max(lie, stuck * .85);
+      if (ic_ > .5) { float th = w.x * .83 + w.z * .56; vec4 a = texture2D(uNoise, vec2(th * .42, w.y * .055)), b = texture2D(uNoise, vec2(th * 1.7 + 3., w.y * .16)), c = texture2D(uNoise, w.xy * .8 + w.z * .53); float run = a.b * .55 + b.b * .45, cl = smoothstep(.38, .66, run);
+        nW_ = normalize(nW_ + vec3((a.r - .5) * .7 + (b.r - .5) * .55 + (c.r - .5) * .22, (c.g - .5) * .16, (a.g - .5) * .7 + (b.g - .5) * .55)); diffuseColor.rgb = mix(vec3(.43, .575, .665), vec3(.83, .88, .905), cl) * mix(vec3(.84, .94, 1.), vec3(1.), vK.x); sn_ = smoothstep(.60, .85, N.y + (q.b - .5) * .6) * smoothstep(.25, .55, vK.x); }
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.885, .910, .945) - (q.b - .5) * .06, sn_); }`,
     fragNormal: 'normal = normalize(mat3(viewMatrix) * nW_);',
     fragLight: `{ float ao = vK.x; reflectedLight.indirectDiffuse *= mix(.20, 1., ao); reflectedLight.directDiffuse *= smoothstep(-.1, .45, ao); ${GLOW('sn_ * ao')}
       if (wp_ > .01) { vec3 V = normalize(vRel), R = reflect(V, nW_); float lit = smoothstep(.32, .95, tq_.b), f = .05 + .95 * pow(1. - max(dot(-V, nW_), 0.), 5.), pane = fract(sin(dot(floor(vec3(vMapUv * vec2(8., 16.), vL.y * 40.)), vec3(12.99, 78.23, 37.7))) * 437.585);
-        reflectedLight.indirectSpecular += wp_ * (1. - sn_) * (textureLod(uSkyCube, vec3(R.x, max(R.y, .02), R.z), 1.5).rgb * f + directLight.color * sunK * .9 * pow(max(dot(R, uSunDir), 0.), 900.)); totalEmissiveRadiance += lit * (1. - sn_) * vec3(1., .56, .20) * uLit * (.45 + .9 * pane); } }` });
+        reflectedLight.indirectSpecular += wp_ * (1. - sn_) * (textureLod(uSkyCube, vec3(R.x, max(R.y, .02), R.z), 1.5).rgb * f + directLight.color * sunK * .9 * pow(max(dot(R, uSunDir), 0.), 900.)); totalEmissiveRadiance += lit * (1. - sn_) * vec3(1., .56, .20) * uLit * (.45 + .9 * pane); }
+      // ice: the sky and the sun lie on it, and what light comes from behind shines through, blue
+      if (ic_ > .5) { vec3 V = normalize(vRel), R = reflect(V, nW_), sl = directLight.color * sunK; float f = .03 + .75 * pow(1. - max(dot(-V, nW_), 0.), 5.), k = 1. - sn_; reflectedLight.indirectSpecular += k * ao * textureLod(uSkyCube, vec3(R.x, max(R.y, .02), R.z), 2.5).rgb * f; reflectedLight.directSpecular += k * sl * (.9 * pow(max(dot(R, uSunDir), 0.), 220.) + .10 * pow(max(dot(R, uSunDir), 0.), 24.)); float mu = max(dot(V, uSunDir), 0.), thin = 1. - .6 * abs(dot(V, normalize(vNw))); reflectedLight.directDiffuse += k * uSunCol * sunK * .318 * vec3(.40, .50, .53) * (.16 + .95 * mu * mu) * thin * mix(.45, 1., ao) * (.6 + .4 * diffuseColor.g); } }` });
 }
 
 export class Kit {

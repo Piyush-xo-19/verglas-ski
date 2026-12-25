@@ -92,6 +92,7 @@ export class Coop {
     else if (m.k === 'go') { if (boss()) this.start({ n: m.n | 0, at: +m.at, ids: (m.ids || []).map(Number), sel: m.sel }); }
     else if (m.k === 'gate') { if (m.n === this.run?.n && Number.isInteger(m.i)) f.took.add(m.i); }
     else if (m.k === 'tr') { if (g.state === 'run' || g.state === 'finish') g.ui.trick(`${p.name}: ${String(m.name).slice(0, 40)}`, +m.p || null, 1); }
+    else if (m.k === 'br') { if (m.n === this.run?.n && Number.isInteger(m.i) && g.sel.event === 'free') g.broken(m.i, f.s.v.clone().clampLength(0, 45)); }
     else if (m.k === 'fin') { if (m.n !== this.run?.n) return; const r = m.r || {}; f.res = { t: +r.t || 0, pts: +r.pts || 0, top: +r.top || 0, falls: r.falls | 0, best: String(r.best || '').slice(0, 40) }; f.took = new Set((r.took || []).filter(Number.isInteger)); g.ui.pal(`${p.name} is down`, p.id); this.settle(); }
     else if (m.k === 'suit') this.dress();
   }
@@ -129,10 +130,12 @@ export class Coop {
   /** landed a trick while a friend was in the air too */
   synced() { const s = this.g.sk; return this.friends.find(f => f.st === 'run' && (f.airT ?? 9) < .7 && f.s.c.distanceTo(s.c) < 45); }
   trick(name, p) { if (this.F.size && this.on) this.net.send({ k: 'tr', name, p }); }
+  /** what I broke is broken for all of us */
+  broke(i) { if (this.F.size && this.on) this.net.send({ k: 'br', i, n: this.run?.n }); }
   gate(i, ok) { if (!this.on || !ok) return; this.took.add(i); this.net.send({ k: 'gate', i, n: this.run?.n }); }
   saved(i) { return this.friends.find(f => f.took.has(i)); }
   /** puts me next to a friend, a few metres behind, where there is room */
-  beside(f) { const g = this.g, w = g.world, q = f.s, sp = Math.max(1, Math.hypot(q.v.x, q.v.z)), ux = sp > 1.5 ? q.v.x / sp : 0, uz = sp > 1.5 ? q.v.z / sp : 1, r = w.routes[g.sel.route]; let best = null; for (const [b, l] of [[5, 2.2], [5, -2.2], [9, 0], [12, 3], [12, -3], [18, 0], [26, 0]]) { const x = q.c.x - ux * b + uz * l, z = q.c.z - uz * b - ux * l; let free = z > 50 && z < g.props.finZ - 20 && w.bare(x, z) < .3; g.forest.query(x, z, 7, 'T', t => { if (Math.hypot(t.x - x, t.z - z) < t.cr + 2) free = false; }); for (const o of w.solids) if (Math.hypot(o.x - x, o.z - z) < 4) free = false; if (free) { best = [x, z, clamp(Math.atan2(ux, uz), -.9, .9), clamp(q.speed * .9, 2.5, 16)]; break; } } if (!best) { const z = clamp(q.c.z - 10, 50, g.props.finZ - 60); best = [w.routeX(r, z), z, 0, 4]; } g.rec.ev.push({ k: g.rec.n, p: best }); g.put(best); g.safe = g.safe2 = null; g.flash(); }
+  beside(f) { const g = this.g, w = g.world, q = f.s, sp = Math.max(1, Math.hypot(q.v.x, q.v.z)), ux = sp > 1.5 ? q.v.x / sp : 0, uz = sp > 1.5 ? q.v.z / sp : 1, r = w.routes[g.sel.route]; let best = null; for (const [b, l] of [[5, 2.2], [5, -2.2], [9, 0], [12, 3], [12, -3], [18, 0], [26, 0]]) { const x = q.c.x - ux * b + uz * l, z = q.c.z - uz * b - ux * l; let free = z > 50 && z < g.props.finZ - 20 && w.bare(x, z) < .3; g.forest.query(x, z, 7, 'T', t => { if (Math.hypot(t.x - x, t.z - z) < t.cr + 2) free = false; }); for (const o of w.solids) if (Math.hypot(o.x - x, o.z - z) < 4) free = false; if (g.obst.free && !g.obst.open(x, z, clamp(Math.atan2(ux, uz), -.9, .9))) free = false; if (free) { best = [x, z, clamp(Math.atan2(ux, uz), -.9, .9), clamp(q.speed * .9, 2.5, 16)]; break; } } if (!best) { const z = clamp(q.c.z - 10, 50, g.props.finZ - 60); best = [w.routeX(r, z), z, 0, 4]; } g.rec.ev.push({ k: g.rec.n, p: best }); g.put(best); g.safe = g.safe2 = null; g.flash(); }
   // ---- the end
   finish(r) { this.mine = { t: r.t, pts: r.pts, top: r.top, falls: r.falls, best: r.best }; this.net.send({ k: 'fin', n: this.run?.n, r: { ...this.mine, took: [...this.took] } }); this.settle(); }
   /** the team's result, once everybody who rode is down */

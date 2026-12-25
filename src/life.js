@@ -14,8 +14,8 @@ export class Life {
   constructor(v, props) {
     this.v = v; this.w = v.w; const g = this.g = new THREE.Group(); props.s.add(g); const M = v.models, P = [], L = [], W = V(), R = dice(41); this.near = [];
     for (const o of v.H) { for (const p of M[o.type].smoke) if (R() < .72) P.push(W.set(...p).applyMatrix4(o.m).toArray()); }
-    for (const t in v.kit.T) for (const o of v.kit.T[t].L) for (const p of M[t].lamps) L.push([...W.set(...p).applyMatrix4(o.m).toArray(), t === 'lamp' || t === 'gate' ? .85 : .6]);
-    this.strings(R, L); this.smoke(P); this.glow(L); this.names(props); this.watch(props, R);
+    const far = []; for (const t in v.kit.T) for (const o of v.kit.T[t].L) for (const p of M[t].lamps) (o.r0 >= 0 ? far : L).push([...W.set(...p).applyMatrix4(o.m).toArray(), t === 'lamp' || t === 'gate' ? .85 : .6]);
+    this.strings(R, L); this.smoke(P); this.g.add(this.glow(L)); const ob = v.obst; if (ob) { ob.g.add(ob.lights = this.glow(far)); ob.g.add(ob.plume = this.plume(ob.guns)); } this.names(props); this.watch(props, R);
   }
   /** a puff every second out of each chimney. It rises, spreads and drifts off with the wind; against the sun it glows */
   smoke(P) {
@@ -29,8 +29,17 @@ export class Life {
   }
   /** light that hangs in the cold air around every lamp */
   glow(L) {
-    const m = this.gl = new THREE.Mesh(quads(L.length, { aS: [L.flat(), 4] }), new THREE.ShaderMaterial({ ...GLOW, uniforms: { ...U, uLit }, vertexShader: 'attribute vec4 aS; varying vec2 q; varying float k; void main(){ q = position.xy; vec4 mv = viewMatrix * vec4(aS.xyz, 1.); float L = length(mv.xyz), s = aS.w * (1. + L * .006); mv.xyz *= 1. - min(.35, L * .1) / L; mv.xy += position.xy * s; k = smoothstep(420., 160., L) * smoothstep(.4, 2., L); gl_Position = k < .01 ? vec4(2., 2., 2., 1.) : projectionMatrix * mv; }',
-      fragmentShader: 'varying vec2 q; varying float k; uniform float uLit; void main(){ float r = length(q); if (r > 1.) discard; float a = pow(1. - r, 2.6) * .55 + 2.2 * smoothstep(.16, .02, r); gl_FragColor = vec4(vec3(1., .58, .23) * a * k * uLit * uLit * .55, 0.); }' })); m.frustumCulled = false; m.renderOrder = 4; this.g.add(m);
+    const m = new THREE.Mesh(quads(L.length, { aS: [L.flat(), 4] }), new THREE.ShaderMaterial({ ...GLOW, uniforms: { ...U, uLit }, vertexShader: 'attribute vec4 aS; varying vec2 q; varying float k; void main(){ q = position.xy; vec4 mv = viewMatrix * vec4(aS.xyz, 1.); float L = length(mv.xyz), s = aS.w * (1. + L * .006); mv.xyz *= 1. - min(.35, L * .1) / L; mv.xy += position.xy * s; k = smoothstep(420., 160., L) * smoothstep(.4, 2., L); gl_Position = k < .01 ? vec4(2., 2., 2., 1.) : projectionMatrix * mv; }',
+      fragmentShader: 'varying vec2 q; varying float k; uniform float uLit; void main(){ float r = length(q); if (r > 1.) discard; float a = pow(1. - r, 2.6) * .55 + 2.2 * smoothstep(.16, .02, r); gl_FragColor = vec4(vec3(1., .58, .23) * a * k * uLit * uLit * .55, 0.); }' })); m.frustumCulled = false; m.renderOrder = 4; return m;
+  }
+  /** what a snow gun blows out: a fast white jet that opens, slows and drifts down */
+  plume(P) {
+    const N = 44, S = [], A = []; P.forEach((p, i) => { for (let k = 0; k < N; k++) { S.push(...p); A.push(k / N, i * .37 % 1); } }); const m = new THREE.Mesh(quads(A.length / 2, { aS: [S, 4], aP: [A, 2] }), new THREE.ShaderMaterial({ ...SOFT, uniforms: U,
+      vertexShader: `attribute vec4 aS; attribute vec2 aP; varying vec2 q; varying vec4 vC; varying vec3 vB, vD; varying float vR; uniform float uTime; uniform vec2 uWind; uniform vec3 uSH[9]; uniform sampler2D uShade; ${AIR}
+        void main(){ q = position.xy; float T = 3.4, n = uTime / T + aP.x + aP.y, r = fract(n), t = r * r, a = t * T, id = floor(n) + aP.x * 44.; vec3 j = fract(sin(vec3(id, id + 3.1, id + 7.7) * 12.9898) * 43758.5453) - .5, d = normalize(vec3(sin(aS.w), .30, cos(aS.w)) + j * .10); float g = 21. * (1. - exp(-a * 1.25)) / 1.25; vec3 P = aS.xyz + d * g + vec3(0., -.62 * a * a, 0.) + j * g * .12; P.xz += uWind * .10 * a * a;
+          float s = .16 + g * .15, c = cos(id * 5.), k = sin(id * 5.); vec4 mv = viewMatrix * vec4(P, 1.); mv.xy += mat2(c, k, -k, c) * position.xy * s; gl_Position = projectionMatrix * mv; vR = id; vec3 vRel = P - cameraPosition; float L = length(vRel), mu = max(dot(vRel / max(L, .01), uSunDir), 0.), sn = texture2D(uShade, (P.xz + vec2(1024., 0.)) / vec2(2048., 4096.)).z;
+          vec3 up = max(uSH[0] + .6 * uSH[1], 0.) * .85, sun = uSunCol * sn * (.34 + .4 * pow(mu, 5.)); vC = vec4(applyAir(up, vRel), smoothstep(0., .01, t) * mix(.62, .26, smoothstep(0., .35, t)) * pow(1. - t, 1.1) * smoothstep(1.5, 7., L)); vB = applyAir(up + sun, vRel) - vC.rgb; vD = mat3(viewMatrix) * uSunDir; if (L > 900. || vC.a < .004) gl_Position = vec4(2., 2., 2., 1.); }`,
+      fragmentShader: this.sm.material.fragmentShader })); m.frustumCulled = false; m.renderOrder = 4; return m;
   }
   /** pennants on one rope, bulbs on the next, from mast to mast across the street */
   strings(R, L) {
