@@ -88,6 +88,7 @@ The one helping hand is *Landing assist*, which gently lines the skis up with th
 | `src/village.js`, `src/kit.js`, `src/life.js` | The village: where its houses stand, how they are drawn in few passes, smoke, lights and people |
 | `src/obstacles.js`, `src/solid.js` | What stands in the way, and everything a skier can run into |
 | `src/slab.js` | The avalanche: how it moves and how its cloud is built |
+| `src/reel.js` | The film behind the title: a rider in the village and the drone that follows him |
 | `src/net.js`, `src/coop.js` | Connection between players; friends, team runs and results |
 | `server/rooms.js`, `api/ws.js` | The co-op server: rooms and message passing over WebSocket, run as a Vercel Function |
 | `assets/` | Packed skier, trees, terrain and textures |
