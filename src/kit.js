@@ -25,7 +25,7 @@ export const GLOW = sn => `{ vec3 sl = directLight.color * sunK; float nl = dot(
 /** loose: for pieces that move, which must not take their tint from where they are */
 export function kitMaterial(col, nrm, loose = false) {
   for (const t of [col, nrm]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; } col.colorSpace = THREE.SRGBColorSpace; col.repeat.set(65535 / 16384, 65535 / 16384);
-  return matte({ map: col }, { key: loose ? 'kitl' : 'kit', gloss: 0, sun: 'bakedSun(wPos, 0.)', uniforms: { uTrimN: { value: nrm }, uLit },
+  return matte({ map: col }, { key: loose ? 'kitl' : 'kit', gloss: 0, graze: 1, sun: 'bakedSun(wPos, 0.)', uniforms: { uTrimN: { value: nrm }, uLit },
     vertPars: 'attribute vec4 aK; varying vec4 vK; varying vec3 vNw; varying vec2 vL;', vertBegin: 'vec3 transformed = position; vK = aK; vNw = normalize(mat3(instanceMatrix) * normal); ' + (loose ? 'vL = vec2(-9., fract(sin(float(gl_InstanceID) * 12.9898) * 4375.85453));' : 'vL = vec2(position.y, fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 4375.85453));'),
     fragPars: 'varying vec4 vK; varying vec3 vNw; varying vec2 vL; uniform sampler2D uTrimN, uNoise; uniform float uLit; vec3 nW_; vec4 tq_; float sn_, wp_, ic_;',
     fragColor: `{ vec3 w = vRel + cameraPosition, N = normalize(vNw), dx = dFdx(vRel), dy = dFdy(vRel); vec2 ux = dFdx(vMapUv), uy = dFdy(vMapUv); tq_ = texture2D(uTrimN, vMapUv); vec4 q = texture2D(uNoise, w.xz * .31), g = texture2D(uNoise, vec2(w.x + w.z, w.y) * .23); float kd = vK.z * 4.; sn_ = step(.5, kd) * step(kd, 1.5); ic_ = step(1.5, kd);

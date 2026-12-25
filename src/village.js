@@ -90,7 +90,7 @@ export class Village {
 
   async build(scene, col, nrm) {
     const w = this.w, g = this.g = new THREE.Group(); scene.add(g); this.kit = new Kit(scene, this.models, kitMaterial(col, nrm)); this.kit.loose = kitMaterial(col, nrm, true); this.far = { fence: 260, lamp: 420 };
-    this.snowM = matte({}, { key: 'bank', gloss: 0, vertPars: 'attribute float aO; varying float vO; varying vec3 vNw;', vertBegin: `vec3 transformed = position; vO = aO; vNw = normal;
+    this.snowM = matte({}, { key: 'bank', gloss: 0, graze: 1, vertPars: 'attribute float aO; varying float vO; varying vec3 vNw;', vertBegin: `vec3 transformed = position; vO = aO; vNw = normal;
       #ifdef USE_INSTANCING
       vNw = mat3(instanceMatrix) * normal;
       #endif`, fragPars: `varying float vO; varying vec3 vNw; uniform sampler2D uNoise; vec3 nW_; float hg_; ${CRUST}`,

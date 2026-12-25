@@ -50,7 +50,7 @@ export class Sky {
       vertexShader: 'varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.); gl_Position = p.xyww; }',
       fragmentShader: `uniform samplerCube uSkyCube; uniform vec3 uSunDir, uSunCol; uniform float uDisc, uDust; uniform vec4 uPow; varying vec3 vD;
         void main(){ vec3 d = normalize(vD); vec3 c = textureLod(uSkyCube, vec3(d.x, max(d.y, .012), d.z), 0.).rgb; float a = acos(clamp(dot(d, uSunDir), -1., 1.));
-        c += uSunCol * uDisc * (14. * smoothstep(.0085, .0065, a) + .10 * exp(-a * 26.) + .03 * exp(-a * 7.) + .020 * uDust * 3850. * exp(-a * 3.4)); gl_FragColor = vec4(mix(uPow.rgb, c, exp(-uPow.w * 140.)), 1.); }` }));
+        c += uSunCol * uDisc * (14. * smoothstep(.0085, .0065, a) + .10 * exp(-a * 26.) + .03 * exp(-a * 7.) + .020 * uDust * 3850. * exp(-a * 3.4)); gl_FragColor = vec4(mix(uPow.rgb, c, exp(-uPow.w * min(230., 45. / max(normalize(vD).y, .001)))), 1.); }` }));
     this.dome.frustumCulled = false; this.dome.renderOrder = 3; scene.add(this.dome);
   }
   set(key) {

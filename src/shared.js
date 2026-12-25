@@ -29,7 +29,7 @@ vec3 applyAir(vec3 col, vec3 rel) {
   col = mix(inS, col, T1);
   { float m4 = mu * mu; m4 *= m4; float t3 = uDust * d / (1. + d * 4.5e-4); col = col * (1. - .30 * min(t3, 1.)) + uSunCol * t3 * (.012 + .10 * m4 + .34 * m4 * m4 * m4 * m4); }   // fine ice in the air lights up towards the sun
   vec3 cloud = (textureLod(uSkyCube, vec3(dir.x * .3, 1., dir.z * .3), 6.).rgb * .9 + uSunCol * (.055 + .16 * pow(mu, 6.))) * uValley.w;
-  col = mix(mix(cloud, inS, 1. - exp(-t1 * .8)), col, exp(-t2)); return uPow.w > 0. ? mix(uPow.rgb, col, exp(-uPow.w * d)) : col;
+  col = mix(mix(cloud, inS, 1. - exp(-t1 * .8)), col, exp(-t2)); return uPow.w > 0. ? mix(uPow.rgb, col, exp(-uPow.w * min(d, min(230., 45. * d / max(rel.y, .001))))) : col;   /* the powder hangs low and only near by */
 }`;
 
 const LOCAL = /* glsl */`
@@ -66,6 +66,7 @@ export function enhance(mat, o = {}) {
         ${o.matte ? `float roughnessFactor = ${o.rough.toFixed(3)}; ${o.fragRough || ''}` : ''}
         #include <lights_fragment_begin>
         ${o.matte ? `reflectedLight.indirectDiffuse += skyOn(transpose(mat3(viewMatrix)) * normal) * diffuseColor.rgb; ${o.gloss === 0 ? '' : GLOSS}` : ''}
+        ${o.graze ? 'sunK *= smoothstep(.0, .13, dot(normal, directionalLights[0].direction));   /* light that only brushes a face would show the steps of the shadow map */' : ''}
         reflectedLight.directDiffuse *= sunK; reflectedLight.directSpecular *= sunK;\n` + (o.fragLight || ''));
     if (o.fragColor) f = f.replace('#include <color_fragment>', '#include <color_fragment>\n' + o.fragColor);
     if (o.fragNormal) f = f.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + o.fragNormal);
