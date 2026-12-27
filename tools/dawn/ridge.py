@@ -5,7 +5,7 @@ import bpy, math, os, sys, numpy as np
 from mathutils import Vector as V, Matrix as M, Quaternion as Q
 A=os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../assets/'); D=math.pi/180
 S,W,SPP=os.path.join(sys.argv[1],''),int(sys.argv[2]),int(sys.argv[3]); TALL='tall' in sys.argv; KIND='tall' if TALL else 'wide'
-bpy.ops.wm.read_factory_settings(use_empty=True); bpy.ops.import_scene.gltf(filepath=A+'skier.glb'); O=bpy.data.objects; sc=bpy.context.scene
+bpy.ops.wm.read_factory_settings(use_empty=True); import gzip,tempfile; G=tempfile.mktemp('.glb'); open(G,'wb').write(gzip.open(A+'skier.glb.bin').read()); bpy.ops.import_scene.gltf(filepath=G); O=bpy.data.objects; sc=bpy.context.scene
 bpy.data.objects.remove(O['Icosphere']); up=lambda: bpy.context.view_layer.update()
 rig=O['Rig']; P=rig.pose.bones
 for b in P: b.rotation_mode='QUATERNION'

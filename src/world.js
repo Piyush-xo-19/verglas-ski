@@ -86,7 +86,7 @@ export class World {
     const y = y0 * q0 + y1 * q1 + y2 * q2 + y3 * q3; return this.solid ? this.solid.over(x, z, y, g) : y;
   }
   normal(x, z, out) { const g = this._g ||= { x: 0, z: 0 }; this.height(x, z, g); return out.set(-g.x, 1, -g.z).normalize(); }
-  masks(x, z, out) { const i = clamp(Math.round((x - PLAY.x0) * .5), 0, this.nx - 1), j = clamp(Math.round(z * .5), 0, this.nz - 1), k = (j * this.nx + i) * 4, m = this.mask; out.groom = m[k] / 255; out.rock = m[k + 1] / 255; out.ice = m[k + 2] / 255; out.trees = m[k + 3] / 255; return out; }
+  masks(x, z, out) { const u = clamp((x - PLAY.x0) * .5 - .5, 0, this.nx - 1.001), v = clamp(z * .5 - .5, 0, this.nz - 1.001), c = k => tap(this.mask, this.nx, this.nz, u, v, k); out.groom = c(0); out.rock = c(1); out.ice = c(2); out.trees = c(3); return out; }   // blended as the snow is drawn, so grip does not jump at an edge
   /** how much bare rock shows at a place, 0..1: the sum the snow shader does, without the finest grain. Only rock that can be seen may take a skier's balance */
   bare(x, z) {
     const g = tap(this.mask, this.nx, this.nz, (x - PLAY.x0) * .5 - .5, z * .5 - .5, 1); if (g < .3) return 0;
@@ -248,13 +248,13 @@ export class World {
   }
   clearTrails() { const r = this.r, a = r.getClearAlpha(), c = r.getClearColor(new THREE.Color()); r.setClearColor(0, 0); for (const t of [this.tn, this.tf]) { r.setRenderTarget(t); r.clear(); } r.setRenderTarget(null); r.setClearColor(c, a); this.tW = [null, null]; this.stamps.length = 0; }
   /** quad from a to b; half = half width incl. berm */
-  stamp(ax, az, bx, bz, half, depth, bias, berm, nx, nz) { if (this.stamps.length < this.tMax) this.stamps.push([ax, az, bx, bz, half, depth, bias, berm, nx, nz]); }
-  _quads(list) { let n = 0; const P = this.tp, C = this.tc, Q = this.tq; for (const s of list) { const [ax, az, bx, bz, h, d, bi, be] = s; let nx = s[8], nz = s[9]; if (nx === undefined) { const l = Math.hypot(bx - ax, bz - az) || 1; nx = -(bz - az) / l; nz = (bx - ax) / l; } const v = [[ax - nx * h, az - nz * h, -1], [ax + nx * h, az + nz * h, 1], [bx + nx * h, bz + nz * h, 1], [ax - nx * h, az - nz * h, -1], [bx + nx * h, bz + nz * h, 1], [bx - nx * h, bz - nz * h, -1]]; for (const p of v) { P[n * 2] = p[0]; P[n * 2 + 1] = p[1]; C[n * 2] = (ax + bx) / 2; C[n * 2 + 1] = (az + bz) / 2; Q[n * 4] = p[2]; Q[n * 4 + 1] = d; Q[n * 4 + 2] = bi; Q[n * 4 + 3] = be; n++; } } for (const k of ['aP', 'aC', 'aQ']) this.tg.attributes[k].needsUpdate = true; this.tg.setDrawRange(0, n); }
+  stamp(ax, az, bx, bz, half, depth, bias, berm, nx, nz, half2, depth2) { if (this.stamps.length < this.tMax) this.stamps.push([ax, az, bx, bz, half, depth, bias, berm, nx, nz, half2, depth2]); }
+  _quads(list) { let n = 0; const P = this.tp, C = this.tc, Q = this.tq; for (const s of list) { const [ax, az, bx, bz, h, d, bi, be] = s, h2 = s[10] ?? h, d2 = s[11] ?? d; let nx = s[8], nz = s[9]; if (nx === undefined) { const l = Math.hypot(bx - ax, bz - az) || 1; nx = -(bz - az) / l; nz = (bx - ax) / l; } const v = [[ax - nx * h, az - nz * h, -1, d], [ax + nx * h, az + nz * h, 1, d], [bx + nx * h2, bz + nz * h2, 1, d2], [ax - nx * h, az - nz * h, -1, d], [bx + nx * h2, bz + nz * h2, 1, d2], [bx - nx * h2, bz - nz * h2, -1, d2]]; for (const p of v) { P[n * 2] = p[0]; P[n * 2 + 1] = p[1]; C[n * 2] = (ax + bx) / 2; C[n * 2 + 1] = (az + bz) / 2; Q[n * 4] = p[2]; Q[n * 4 + 1] = p[3]; Q[n * 4 + 2] = bi; Q[n * 4 + 3] = be; n++; } } for (const k of ['aP', 'aC', 'aQ']) this.tg.attributes[k].needsUpdate = true; this.tg.setDrawRange(0, n); }
   updateTrails(x, z) {
     const r = this.r, ac = r.autoClear; r.autoClear = false; const T = [this.tn, this.tf], S = [64, 400]; U.uTrailC.value.set(x, z, S[0], S[1]);
     for (let k = 0; k < 2; k++) { const s = S[k], w = this.tW[k]; this.tu.uS.value = s; this.tu.uFarK.value = k; const px = s / (k ? 1024 : 2048), X = Math.round(x / px) * px, Z = Math.round(z / px) * px; r.setRenderTarget(T[k]);
       if (w && (w[0] !== X || w[1] !== Z)) { const L = []; const dx = X - w[0], dz = Z - w[1], h = s / 2; if (Math.abs(dx) > h || Math.abs(dz) > h) L.push([X - h, Z, X + h, Z, h, 0, 0, 0, 0, 1]); else { if (dx) { const a = dx > 0 ? w[0] + h : X - h, b = dx > 0 ? X + h : w[0] - h; L.push([a, Z, b, Z, h, 0, 0, 0, 0, 1]); } if (dz) { const a = dz > 0 ? w[1] + h : Z - h, b = dz > 0 ? Z + h : w[1] - h; L.push([X, a, X, b, h, 0, 0, 0, 1, 0]); } } this._quads(L); this.tm.material = this.mClr; r.render(this.ts, this.oc); }
-      this.tW[k] = [X, Z]; if (this.stamps.length) { this._quads(k ? this.stamps.map(q => [q[0], q[1], q[2], q[3], Math.max(.55, q[4] * 1.3), q[5] * .8, 0, 0, q[8], q[9]]) : this.stamps); this.tm.material = this.mDraw; r.render(this.ts, this.oc); } }
+      this.tW[k] = [X, Z]; if (this.stamps.length) { this._quads(k ? this.stamps.filter(q => q[10] === undefined).map(q => [q[0], q[1], q[2], q[3], Math.max(.55, q[4] * 1.3), q[5] * .8, 0, 0, q[8], q[9]]) : this.stamps); this.tm.material = this.mDraw; r.render(this.ts, this.oc); } }
     this.stamps.length = 0; r.setRenderTarget(null); r.autoClear = ac;
   }
 }

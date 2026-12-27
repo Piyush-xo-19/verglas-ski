@@ -3,6 +3,8 @@
 import * as THREE from 'three';
 import { clamp, lerp, smooth, damp } from './shared.js';
 const V = () => new THREE.Vector3(), wrap = a => { a = (a + Math.PI) % (2 * Math.PI); return a < 0 ? a + Math.PI : a - Math.PI; };
+/** the flat heading whose projection onto the slope n points along d. Reading d's heading straight off would be a few degrees out on any traverse */
+const headingOf = (d, n) => { const k = d.y / n.y; return Math.atan2(d.x - k * n.x, d.z - k * n.z); };
 export const MASS = 90, G = 9.81, STEP = 1 / 240;
 const K = 9200, C = 2 * Math.sqrt(K * MASS) * .62, LEG_MAX = 1.0, LEG_MIN = .46, SAG = MASS * G / K, SIDECUT = 17.5;
 
@@ -40,7 +42,7 @@ export class Skier {
     F = d > LEG_MAX ? 0 : clamp(F, 0, 14000); const N = this.N = F; this.leg = d; this.acc.set(0, -G, 0).addScaledVector(n, N / MASS);
 
     // ---- steering: the rider commands an inclination, the skis have to earn the turn
-    const f = this.fw, l = this.lf, vt = this.t2.copy(v).addScaledVector(n, -dd), s = vt.length(); const psiV = s > .6 ? Math.atan2(vt.x, vt.z) : this.yaw, gN = Math.max(2, N / MASS);
+    const f = this.fw, l = this.lf, vt = this.t2.copy(v).addScaledVector(n, -dd), s = vt.length(); const psiV = s > .6 ? headingOf(vt, n) : this.yaw, gN = Math.max(2, N / MASS);
     const steer = Math.sign(i.steer) * Math.pow(Math.abs(i.steer), 1.2), lim = lerp(.36, 1.17, smooth(2, 13, s)) * lerp(1, .62, this.tuck) * lerp(1, .92, powder);   // 65 degrees over at full stick, as in a World Cup turn
     this.phiC = steer * lim;
     const wn = lerp(10.5, 9.5, smooth(10, 32, s)); this.phiV += ((this.phiC - this.phi) * wn * wn - 2 * .92 * wn * this.phiV) * dt; const p0 = this.phi; this.phi += this.phiV * dt; if (p0 * this.phi < 0 && Math.abs(this.phiC) > .35 && s > 4) { this.plant = .42; this.plantSide = this.phiC > 0 ? -1 : 1; this.emit('plant'); }
@@ -58,7 +60,7 @@ export class Skier {
     let Fl = 0; if (s > .05) { const sl = clamp(vl / Math.max(s, 1.2), -1, 1); Fl = -N * grip * Math.tanh(Math.asin(sl) / b0); const stop = Math.abs(vl) * MASS / dt * .6; Fl = clamp(Fl, -stop, stop); } 
     if (this.wedge > .02 || s < 1.2) { const hold = -vl * MASS / dt * .35, mx = N * .9; Fl = lerp(Fl, clamp(hold, -mx, mx), Math.max(this.wedge, 1 - smooth(.4, 1.2, s))); }
     const mu = lerp(lerp(.042, .026, ice), .072, powder) + .048 * se * se + this.wedge * lerp(.34, .2, ice) + (rock ? .45 : 0); let Ff = -Math.sign(vf) * Math.min(N * mu, Math.abs(vf) * MASS / dt) - .30 * powder * vf * Math.abs(vf) * (N > 40 ? 1 : 0);
-    if (i.push && s < 6.5 && !this.brake) { this.pushPh = ((this.pushPh || 0) + dt * 1.05) % 1; Ff += this.pushPh > .28 && this.pushPh < .72 ? 330 * (1 - s / 7) : 0; this.pushing = 1; } else this.pushing = damp(this.pushing || 0, 0, 6, dt);
+    const poling = i.push && !this.brake ? smooth(7.4, 5.8, s) : 0; this.pushing = damp(this.pushing || 0, poling, 8, dt); if (poling > 0) { this.pushPh = ((this.pushPh || 0) + dt * 1.05) % 1; if (s < 6.5) Ff += this.pushPh > .28 && this.pushPh < .72 ? 330 * (1 - s / 7) : 0; }   /* the pose fades over a small speed range, so it does not flick to and fro at the threshold */
     this.acc.addScaledVector(l, Fl / MASS).addScaledVector(f, Ff / MASS); this.drag(lerp(lerp(.46, .20, this.tuck), .62, Math.max(this.brake, .6 * (this.load > .5 ? 0 : 0))), dt); this.side = Fl / MASS; this.skid = Math.sin(ab2) * s * (N > 60 ? 1 : 0); this.gf = damp(this.gf, Math.hypot(N, Fl) / (MASS * G), 14, dt);
     v.addScaledVector(this.acc, dt); c.addScaledVector(v, dt); this.air = 0;
     // riding switch after a half spin: skis pivot back round once settled
@@ -88,13 +90,13 @@ export class Skier {
     const vn = -v.dot(n); this.tti = vn > .1 ? Math.max(0, hgt - .8) / vn : 9; const tilt = Math.acos(clamp(up.dot(n), -1, 1));
     // spotting the landing: level out to the slope when nearly upright
     if (this.assist && this.tti < .75 && tilt > .01 && tilt < 1.15 && Math.abs(bx) < 3.2) { const ax = this.t3.crossVectors(up, n).normalize(), k = Math.min(tilt, dt * (1.0 + 2.4 * smooth(.75, .15, this.tti)) * this.assist * (spinning ? .6 : 1)); q.premultiply(qi.setFromAxisAngle(ax, k)); }
-    if (this.assist && !spinning && this.tti < .9 && Math.hypot(v.x, v.z) > 3) { const z0 = this.t3.set(0, 0, 1).applyQuaternion(q); let sl = wrap(Math.atan2(z0.x, z0.z) - Math.atan2(v.x, v.z)); if (Math.abs(sl) > Math.PI / 2) sl = wrap(sl + Math.PI); q.premultiply(qi.setFromAxisAngle(this.t3.copy(n), -clamp(sl, -1.5 * dt, 1.5 * dt) * this.assist)); }
-    this.leg = damp(this.leg, lerp(.84, .60, this.tk) + .10 * smooth(.35, .05, this.tti) * (1 - this.tk), 9, dt); const z = this.t3.set(0, 0, 1).applyQuaternion(q); this.yaw = Math.atan2(z.x, z.z); this.phi = damp(this.phi, 0, 3, dt); this.phiV = 0;
+    if (this.assist && !spinning && this.tti < .9 && Math.hypot(v.x, v.z) > 3) { const z0 = this.t3.set(0, 0, 1).applyQuaternion(q); let sl = wrap(headingOf(z0, n) - headingOf(this.t1.copy(v).addScaledVector(n, -v.dot(n)), n)); if (Math.abs(sl) > Math.PI / 2) sl = wrap(sl + Math.PI); q.premultiply(qi.setFromAxisAngle(this.t3.copy(n), -clamp(sl, -1.5 * dt, 1.5 * dt) * this.assist)); }
+    this.leg = damp(this.leg, lerp(.84, .60, this.tk) + .10 * smooth(.35, .05, this.tti) * (1 - this.tk), 9, dt); const z = this.t3.set(0, 0, 1).applyQuaternion(q); this.yaw = headingOf(z, n); this.phi = damp(this.phi, 0, 3, dt); this.phiV = 0;
     const fx = c.x - up.x * this.leg, fy = c.y - up.y * this.leg, fz = c.z - up.z * this.leg, fd = (fy - this.w.height(fx, fz)) * n.y;
-    if (fd <= .02 || hgt < .42) this.land(i, vn, tilt, hgt);
+    if (fd <= .02 && vn > 0 || hgt < .42) this.land(i, vn, tilt, hgt);
   }
   land(i, vn, tilt, hgt) {
-    const v = this.v, psi = Math.atan2(v.x, v.z); let sl = wrap(this.yaw - psi), sw = 0; if (Math.abs(sl) > Math.PI / 2) { sw = 1; this.yaw = wrap(this.yaw + Math.PI); sl = wrap(this.yaw - psi); }
+    const v = this.v, n = this.n, psi = headingOf(this.t1.copy(v).addScaledVector(n, -v.dot(n)), n); let sl = wrap(this.yaw - psi), sw = 0; if (Math.abs(sl) > Math.PI / 2) { sw = 1; this.yaw = wrap(this.yaw + Math.PI); sl = wrap(this.yaw - psi); }
     const hs = Math.hypot(v.x, v.z), as = Math.abs(sl) * smooth(3, 8, hs), long = this.airTime > .28; const e = { air: this.airTime, vn, tilt, slip: as, spin: this.spin, flip: this.flip, sw, grab: this.grabT, name: this.grabName, drop: vn * vn / (2 * G), dist: 0 };
     const badTilt = tilt > lerp(.62, .95, this.assist), badSlip = as > 1.0, hard = vn > 11.5; e.q = 1 - clamp(tilt / .7, 0, 1) * .5 - clamp(as / 1.0, 0, 1) * .35 - smooth(5, 11, vn) * .35;
     if (long && (badTilt || badSlip || hard || hgt < .40)) { this.emit('land', { ...e, crash: 1 }); return this.crash(hard ? 'impact' : badTilt ? 'over-rotated' : 'caught an edge'); }

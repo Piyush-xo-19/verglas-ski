@@ -103,7 +103,10 @@ The one helping hand is *Landing assist*, which gently lines the skis up with th
 | `tools/serve.mjs` | Serves the game and the co-op server locally |
 | `tools/single.mjs` | Builds `verglas-offline.html` (needs esbuild) |
 | `tools/web.mjs` | Copies the game for hosts that will not serve `.bin` or `.glb` files |
+| `build/stamp.mjs` | Run by Vercel at each deployment: puts content hashes on asset addresses so browsers can keep them |
 | `vendor/` | three.js |
+
+The models ship gzipped. After rebuilding one: `gzip -9 -n -c skier.glb > assets/skier.glb.bin`.
 
 ## Credits
 
