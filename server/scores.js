@@ -56,7 +56,7 @@ function apply(d, o) {
  * cache: get(k), set(k, v, {ttl}) shared between instances, may forget at any time.   later(promise): lets work go on after the answer
  */
 export function scores({ store, cache = null, now = Date.now, hidden = [], later = p => p }) {
-  const K = 'verglas:scores', hid = new Set(hidden), hits = new Map(); let mem = null, wait = [], busy = null, down = 0, hold = 0;
+  const K = 'verglas:board', hid = new Set(hidden), hits = new Map(); let mem = null, wait = [], busy = null, down = 0, hold = 0;
   const soon = p => p && Promise.race([p.catch(() => null), new Promise(z => setTimeout(z, 900, null))]), share = (k, v, ttl) => soon(cache?.set(k, v, { ttl })), ask = k => soon(cache?.get(k));   // a slow cache must not hold anybody up
   const keep = (doc, etag) => { mem = { doc, etag, seen: now(), at: now(), late: mem?.late || [] }; share(K, { doc, etag, seen: mem.seen }, 864e2); return mem; };
   async function origin() {
