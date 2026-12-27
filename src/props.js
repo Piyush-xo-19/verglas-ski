@@ -13,7 +13,7 @@ function banner(text, w, h, bg, fg, sub) { const c = document.createElement('can
 export class Props {
   constructor(scene, world, crowd, village) {
     this.s = scene; this.w = world; this.village = village; this.mat = matte({ vertexColors: true, roughness: .55 }, { key: 'prop' }); this.course = new THREE.Group(); scene.add(this.course); this.gates = []; this.arena = new Arena(this, crowd);
-    if (world.peak) { this.hut = []; this.wand = new THREE.Object3D(); this.towers = []; this.arena = { big: false, build: () => [], update() {}, celebrate() {}, edge: () => 0 }; this.markers(); return; }   // a real mountain: poles down the line, and nothing else
+    if (world.peak) { this.hut = []; this.wand = new THREE.Object3D(); this.towers = []; this.arena = { big: false, build: () => [], update() {}, celebrate() {}, edge: () => 0 }; this.poles = []; this.expedition(); return; }   // a real mountain: a fixed rope and the camps, and nothing to knock over
     this.start(); this.markers(); this.lift(); this.dye();
   }
   mesh(parts, parent = this.s, shadow = true) { const m = new THREE.Mesh(mergeGeometries(parts.map(g => g.index ? g.toNonIndexed() : g)), this.mat); m.castShadow = shadow; m.receiveShadow = true; parent.add(m); return m; }
@@ -35,6 +35,24 @@ export class Props {
     const w = this.w, L = [], col = [RED, 0x101214, BLUE], n = []; w.routes.forEach((r, k) => { for (let z = 90; z < 3930; z += 24) for (const s of [-1, 1]) { const x = w.routeX(r, z) + s * (w.routeW(r, z) + 1.5); let clear = true; w.routes.forEach((q, j) => { if (j !== k && Math.abs(x - w.routeX(q, z)) < w.routeW(q, z) + 1) clear = false; }); if (clear && this.village.lead(x, z) < .02) L.push([x, z, k]); } });
     const tube = (y0, y1, c = 0xffffff, r = .036) => { const g = part(new THREE.CylinderGeometry(r, r, y1 - y0, 6, 1, true), 0, (y0 + y1) / 2, 0, c); return g.index ? g.toNonIndexed() : g; }; // banded in the colour of the run and white
     const g = mergeGeometries([tube(0, .55), tube(.85, 1.15), tube(1.45, 1.76), part(new THREE.CircleGeometry(.036, 6).rotateX(-Math.PI / 2), 0, 1.76, 0, 0xffffff)].map(q => q.index ? q.toNonIndexed() : q)); const pm = matte({ vertexColors: true, roughness: .55 }, { key: 'marker', vertPars: 'uniform vec3 uThin;', vertEnd: THIN(.036, 1.6) }), m = this.mk = new THREE.InstancedMesh(g, pm, L.length), t = M4(), c = new THREE.Color(); L.forEach(([x, z, k], i) => { t.makeRotationZ(((i * 37) % 11 - 5) * .008); t.setPosition(x, w.height(x, z) - .1, z); m.setMatrixAt(i, t); m.setColorAt(i, c.set(col[k])); }); m.castShadow = true; m.frustumCulled = false; this.s.add(m); { const wg = mergeGeometries([tube(.55, .85), tube(1.15, 1.45)]), wm = new THREE.InstancedMesh(wg, pm, L.length); wm.instanceMatrix = m.instanceMatrix; wm.castShadow = true; wm.frustumCulled = false; this.s.add(wm); } this.poles = L.map(([x, z], i) => ({ x, z, i, a: 0, v: 0, ax: 0, y: w.height(x, z) - .1, m })).sort((a, b) => a.z - b.z);
+  }
+  /** the real mountains: a fixed rope down one side of the line, five camps, and a pair of wands where each snow bridge is */
+  expedition() {
+    const w = this.w, r = w.routes[0], off = w.peak.off, himal = w.peak.range !== 'Alps';
+    const span = (a, b, rad, col) => { const d = new THREE.Vector3().subVectors(b, a), g = new THREE.CylinderGeometry(rad, rad, d.length(), 4, 1, true); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())); return part(g, (a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2, col); };
+    const P = (x, z, h) => new THREE.Vector3(x, w.height(x, z) + h, z), stake = (x, z) => [cyl(.035, .045, 1.3, x, w.height(x, z) + .5, z, DARK), box(.16, .16, .16, x, w.height(x, z) + 1.15, z, ORANGE)];
+    for (let z0 = 60; z0 < 3900; z0 += 320) { const L = []; let last = null; for (let z = z0; z <= Math.min(z0 + 320, 3900); z += 16) { const x = w.routeX(r, z) + w.routeW(r, z) * .5; if (w.crack(x, z, .1)) continue; const p = P(x, z, 1.05); L.push(...stake(x, z)); if (last && p.z - last.z < 50) { const m = last.clone().lerp(p, .5); m.y -= .22; L.push(span(last, m, .04, 0xe0a11b), span(m, p, .04, 0xe0a11b)); } last = p; } if (L.length) this.mesh(L); }
+    const dome = [0xd6451f, 0xe0a11b, 0xb81f1a];
+    for (const c of w.camps) { const L = [];
+      for (const t of c.tents) { const y = w.height(t.x, t.z), k = .85 + .3 * t.r, a = t.r * 6.28, g = new THREE.SphereGeometry(1.5, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2).scale(1.1 * k, .85 * k, k);
+        L.push(part(g.rotateY(a), t.x, y - .05, t.z, dome[t.t]), box(.62 * k, .7 * k, .12, t.x + Math.sin(a) * 1.46 * k, y + .34 * k, t.z + Math.cos(a) * 1.46 * k, DARK, [0, a, 0]));
+        for (const q of [1.6, 3.7, 5.8]) { const gx = t.x + Math.sin(a + q) * 2.5 * k, gz = t.z + Math.cos(a + q) * 2.5 * k; L.push(span(new THREE.Vector3(t.x, y + 1.2 * k, t.z), P(gx, gz, .02), .008, 0x2a3036)); } }
+      const z = c.z - 24, x = w.routeX(r, z) + c.side * (w.routeW(r, z) * .65), alt = `${Math.round(w.height(w.routeX(r, c.z), c.z) + off).toLocaleString('en')} m`, y = Math.max(w.height(x - 1.9, z), w.height(x + 1.9, z));
+      for (const s of [-1.8, 1.8]) L.push(cyl(.05, .06, 2.9, x + s, w.height(x + s, z) + 1.3, z, DARK));
+      if (himal) { const flags = [0x1f5fbf, 0xf2f2f2, 0xc8261d, 0x2f8f46, 0xe8c21a], a = P(x - 1.8, z, 2.75), b = P(x - 1.8, z + 16, 2.2); L.push(cyl(.05, .06, 2.4, b.x, b.y - 1.1, b.z, DARK), span(a, b, .012, 0x2a3036)); for (let i = 1; i < 26; i++) { const p = a.clone().lerp(b, i / 26); L.push(box(.02, .30, .36, p.x, p.y - .17 - Math.sin(i / 26 * Math.PI) * .25, p.z, flags[i % 5])); } }
+      this.mesh(L); this.board(banner(c.name.toUpperCase(), 3.7, 1.05, '#11161c', '#f2efe8', alt), 3.7, 1.05, this.s, x, y + 2.45, z); }
+    const F = []; for (const c of w.cracks) { const v = c.v0 > -w.routeW(r, c.z) ? c.v0 : c.v1; if (Math.abs(c.x - w.routeX(r, c.z)) > 1) continue; for (const u of [-c.hw - 2.5, c.hw + 2.5]) { const x = c.x + c.tz * (v + .6 * Math.sign(v || 1)) + c.tx * u, z = c.z - c.tx * (v + .6 * Math.sign(v || 1)) + c.tz * u, y = w.height(x, z); F.push(cyl(.018, .02, 1.5, x, y + .7, z, 0xe8e8e8), box(.38, .26, .02, x + .2, y + 1.3, z, 0xc8261d)); } }
+    if (F.length) this.mesh(F);
   }
   /** blue dye across take-offs, as shapers spray it, with flags either side */
   dye() {

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { snowTiles } from './snow.js';
 import { U, PLAY, Pass, matte, NOISE, AIR, clamp, lerp, smooth } from './shared.js';
-import { PEAK, peakWorld } from './peaks.js';
+import { PEAK, peakWorld, slot } from './peaks.js';
 
 export const gz = async (url, load) => { const b = await load(url); return new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()); };
 function unpack(u8, nx, nz, q, base) {
@@ -67,7 +67,7 @@ export class World {
   constructor(renderer, scene, load) { this.r = renderer; this.scene = scene; this.load = load; }
   async init(onp) {
     const L = this.load; U.uAlt.value = 0; let meta;
-    if (PEAK) { const w = await peakWorld(PEAK, L, gz, unpack); this.peak = w.peak; meta = this.meta = w.meta; this.routes = meta.routes; U.uAlt.value = w.peak.off; onp?.(.5); this.nx = meta.play.nx; this.nz = meta.play.nz; this.h = w.h; this.nf = meta.far.n; this.hf = w.hf; this.mask = w.mask; this.trees = []; this.rocks = w.rocks; }
+    if (PEAK) { const w = await peakWorld(PEAK, L, gz, unpack); this.peak = w.peak; meta = this.meta = w.meta; this.routes = meta.routes; U.uAlt.value = w.peak.off; onp?.(.5); this.nx = meta.play.nx; this.nz = meta.play.nz; this.h = w.h; this.nf = meta.far.n; this.hf = w.hf; this.mask = w.mask; this.trees = []; this.rocks = w.rocks; this.camps = w.camps; this.cracks = w.cracks; }
     else {
     meta = this.meta = JSON.parse(new TextDecoder().decode(await L('assets/world.json'))); this.routes = meta.routes;
     const [p, f, m, o] = await Promise.all(['play', 'far', 'mask', 'objects'].map(n => gz(`assets/${n}.bin`, L))); onp?.(.5);
@@ -92,6 +92,8 @@ export class World {
   }
   normal(x, z, out) { const g = this._g ||= { x: 0, z: 0 }; this.height(x, z, g); return out.set(-g.x, 1, -g.z).normalize(); }
   masks(x, z, out) { const u = clamp((x - PLAY.x0) * .5 - .5, 0, this.nx - 1.001), v = clamp(z * .5 - .5, 0, this.nz - 1.001), c = k => tap(this.mask, this.nx, this.nz, u, v, k); out.groom = c(0); out.rock = c(1); out.ice = c(2); out.trees = c(3); return out; }   // blended as the snow is drawn, so grip does not jump at an edge
+  /** the crevasse a place is well inside of, if any (real mountains only) */
+  crack(x, z, min = .7) { if (this.cracks) for (const c of this.cracks) if (Math.abs(c.z - z) < 70 && slot(c, x, z) > min) return c; return null; }
   /** how much bare rock shows at a place, 0..1: the sum the snow shader does, without the finest grain. Only rock that can be seen may take a skier's balance */
   bare(x, z) {
     const g = tap(this.mask, this.nx, this.nz, (x - PLAY.x0) * .5 - .5, z * .5 - .5, 1); if (g < .3) return 0;
@@ -184,7 +186,7 @@ export class World {
         float gu = texture2D(uNoise, p * mat2(.94, .34, -.34, .94) * vec2(.0036, .0105) + .17).b * .6 + n4.b * .4, mg = mk_.g * mix(1., .30 + 1.0 * smoothstep(.42, .60, gu), smoothstep(380., 480., abs(p.x + 30.))); if (mg > .05) rc = rockCol(vW, nW_, rh);   // rock cannot win below that
         rk_ = smoothstep(.47, .54, mg + (rh - 1.) * .34 + (n2.b - .5) * .3 * mg - .6 * smoothstep(.80, .93, nW_.y + (n1.b - .5) * .2));
         float tk0 = clamp(tr_.r * 9., 0., 1.); vec3 sn = mix(vec3(.905, .925, .950), vec3(.850, .880, .925), gr * .7); sn = mix(sn, vec3(.70, .79, .87), smoothstep(.35, .9, mk_.b) * (.45 + .4 * n2.b)); sn *= (1. - .10 * (n4.b - .5) - .05 * (n2.b - .5) * mid) * mix(1., .80 + .40 * cv_, 1. - .5 * tk0); sn = mix(sn, sn * vec3(.93, .955, .985), scr * .7);
-        sn = mix(sn, sn * vec3(.90, .94, .985), tk * .55); float lit = smoothstep(.35, .95, mk_.a) * smoothstep(.60, .72, n1.a * .5 + n2.a * .5) * near; sn = mix(sn, vec3(.30, .28, .25), lit * .10);
+        sn = mix(sn, sn * vec3(.90, .94, .985), tk * .55); if (uAlt != 0.) sn = mix(sn, vec3(.07, .22, .36), smoothstep(.12, .75, mk_.a)); /* on the real mountains this channel marks crevasses: blue ice */ float lit = (uAlt != 0. ? 0. : 1.) * smoothstep(.35, .95, mk_.a) * smoothstep(.60, .72, n1.a * .5 + n2.a * .5) * near; sn = mix(sn, vec3(.30, .28, .25), lit * .10);
         diffuseColor.rgb = mix(sn, rc, rk_); { float bd = smoothstep(800., 985., abs(p.x) + (n4.b - .5) * 110. * (1. - smoothstep(930., 985., abs(p.x)))); if (bd > 0.) { vec4 rf = relief(p); vec3 wn, wc = wall(vW, rf, wn); sh_.z = mix(sh_.z, rf.z, bd); diffuseColor.rgb = mix(diffuseColor.rgb, wc, bd); nW_ = normalize(mix(nW_, wn, bd)); } }
         // sparkle: random facets that catch the sun
         glint_ = 0.; if (d < 38.) { vec3 V = -normalize(vRel), Hv = normalize(V + uSunDir); float lv = clamp(log2(max(length(fwidth(p)) * .6, .0012) / .0012), 0., 5.); for (int k = 0; k < 2; k++) { float l = floor(lv) + float(k), c = .0055 * exp2(l); vec2 id = floor(p / c + float(k) * 17.); float a = h21(id), b = h21(id + 71.3); vec3 fn = normalize(nW_ + vec3(a - .5, 0., b - .5) * 1.5); vec2 pc = (fract(p / c + float(k) * 17.) - .5 - (vec2(b, a) - .5) * .5) * c; float g = pow(max(dot(fn, Hv), 0.), 700.) * smoothstep(.34, .10, length(pc) / max(c, .0001)) * min(1., .012 / c); glint_ += g * (k == 0 ? 1. - fract(lv) : fract(lv)); } glint_ *= (1. - smoothstep(14., 38., d)) * (1. - rk_); }

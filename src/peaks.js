@@ -17,6 +17,12 @@ export const NOBODY = {
 const hash = (i, j) => { let h = Math.imul(i, 374761393) + Math.imul(j, 668265263) | 0; h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
 function noise(x, y) { const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j, s = u * u * (3 - 2 * u), t = v * v * (3 - 2 * v); return lerp(lerp(hash(i, j), hash(i + 1, j), s), lerp(hash(i, j + 1), hash(i + 1, j + 1), s), t) * 2 - 1; }
 
+/** how far into a crevasse a place is, 0 to 1 */
+export function slot(c, x, z) {
+  const dx = x - c.x, dz = z - c.z, u = dx * c.tx + dz * c.tz, v = dx * c.tz - dz * c.tx; if (v < c.v0 || v > c.v1 || Math.abs(u) > c.hw + 4) return 0;
+  return smooth(c.hw + 1.2, c.hw - 1, Math.abs(u - 1.6 * noise(v / 9, c.seed * 3.7))) * smooth(c.v0, c.v0 + 4, v) * smooth(c.v1, c.v1 - 4, v);
+}
+
 export async function peakWorld(id, load, gz, unpack) {
   const P = JSON.parse(new TextDecoder().decode(await load('assets/peaks/index.json'))).find(p => p.id === id); if (!P) throw new Error(`no mountain called ${id}`);
   const [a, b] = await Promise.all(['face', 'range'].map(k => gz(`assets/peaks/${id}.${k}.bin`, load)));
@@ -39,8 +45,24 @@ export async function peakWorld(id, load, gz, unpack) {
       const rock = smooth(42, 54, slope + 8 * noise(x / 31, z / 31) + 4 * noise(x / 7, z / 7)) * smooth(-.55, .05, ledge) * (1 - on);
       const ice = smooth(.25, .6, noise(x / 60 + 9, z / 90) + .5 * noise(x / 17, z / 25)) * smooth(30, 40, slope);
       mask[k * 4] = 88; /* wind-packed snow, never groomed */ mask[k * 4 + 1] = rock * 255 + .5 | 0; mask[k * 4 + 2] = ice * 255 * (1 - rock) + .5 | 0; } }
-  const rocks = []; for (let n = 0; n < 30000 && rocks.length < 700; n++) { const x = hash(n, 1) * 1980 - 990, z = 80 + hash(n, 2) * 3960, k = (z / 2 | 0) * NX + ((x / 2 | 0) + 512); if (line[k] > .01 || Math.abs(x - lineX(z)) < lineW(z) + 8 || mask[k * 4 + 1] / 255 < hash(n, 3) + .25) continue; rocks.push({ x, z, t: hash(n, 4) * 3.999 | 0, s: .5 + 2.4 * hash(n, 5) ** 4, r: hash(n, 6) }); }
-  return { peak: P, h: out, hf: far, mask, rocks, meta: { play: { nx: NX, nz: NZ }, far: { n: 768 }, routes: [route] } };
+  // ---- camps: four on the way down and one at the foot, each on a small shelf cut beside the line
+  const camps = [['Camp 4', 640], ['Camp 3', 1420], ['Camp 2', 2220], ['Camp 1', 3050], ['Base Camp', 3900]].map(([name, z], n) => ({ name, z, side: n % 2 ? -1 : 1, tents: [] }));
+  const at = (x, z) => out[clamp(Math.round(z / 2), 0, NZ - 1) * NX + clamp(Math.round(x / 2) + 512, 0, NX - 1)];
+  for (const [n, c] of camps.entries()) for (let i = 0; i < (n === 4 ? 9 : 5); i++) { const z = c.z + (i - 2) * 7.5 + 3 * hash(n, i + 20), x = lineX(z) + c.side * (lineW(z) * .8 + (i % 2) * 5 + 1.5 * hash(n, i)), y = at(x, z); c.tents.push({ x, z, y, t: (n + i) % 3, r: hash(n, i + 40) }); }
+  for (const c of camps) for (const t of c.tents) for (let j = Math.max(0, (t.z - 8) / 2 | 0); j <= Math.min(NZ - 1, (t.z + 8) / 2); j++) for (let i = Math.max(0, (t.x - 8) / 2 + 512 | 0); i <= Math.min(NX - 1, (t.x + 8) / 2 + 512); i++) { const k = j * NX + i, f = smooth(6, 2.5, Math.hypot((i - 512) * 2 - t.x, j * 2 - t.z)); out[k] = lerp(out[k], t.y, f); mask[k * 4 + 1] *= 1 - f; }
+  // ---- crevasses. Across the line each leaves a snow bridge on one side; off the line they run as they please
+  const cracks = [], crack = (x, z, tx, tz, v0, v1, hw, seed) => cracks.push({ x, z, tx, tz, v0, v1, hw, seed });
+  for (let n = 0, z = 400; z < 3700; n++, z += 210 + 90 * hash(n, 71)) { if (camps.some(c => Math.abs(z - c.z) < 75)) continue;
+    const dx = (lineX(z + 12) - lineX(z - 12)) / 24, l = Math.hypot(dx, 1), W = lineW(z), s = hash(n, 72) < .5 ? 1 : -1, bridge = W * (.30 + .15 * hash(n, 73)), a = -s * (W + 9), b = s * (W - bridge);
+    crack(lineX(z), z, dx / l, 1 / l, Math.min(a, b), Math.max(a, b), 1.7 + .7 * hash(n, 74), n); }
+  for (let n = 0; n < 900 && cracks.length < 70; n++) { const x = hash(n, 81) * 1500 - 750, z = 250 + hash(n, 82) * 3500, len = 14 + 34 * hash(n, 83); if (Math.abs(x - lineX(z)) < lineW(z) + len + 14 || camps.some(c => Math.abs(z - c.z) < 60 && Math.abs(x - lineX(z)) < 90)) continue;
+    const gx = (at(x + 8, z) - at(x - 8, z)) / 16, gz_ = (at(x, z + 8) - at(x, z - 8)) / 16, g = Math.hypot(gx, gz_); if (g > .75) continue; crack(x, z, gx / (g || 1), gz_ / (g || 1), -len, len, 1.8 + 1.8 * hash(n, 84), n + 100); }
+  for (const c of cracks) { const R = Math.max(-c.v0, c.v1) + 8, steep = Math.abs(at(c.x + c.tx * 8, c.z + c.tz * 8) - at(c.x - c.tx * 8, c.z - c.tz * 8)) / 16, deep = 7 + steep * 2 * (c.hw + 1.4); /* on a steep face the far lip is already lower: dig below it */ for (let j = Math.max(0, (c.z - R) / 2 | 0); j <= Math.min(NZ - 1, (c.z + R) / 2); j++) for (let i = Math.max(0, (c.x - R) / 2 + 512 | 0); i <= Math.min(NX - 1, (c.x + R) / 2 + 512); i++) { const x = (i - 512) * 2, z = j * 2, k = j * NX + i, f = slot(c, x, z);
+      if (c.seed < 100) { const u = (x - c.x) * c.tx + (z - c.z) * c.tz, v = (x - c.x) * c.tz - (z - c.z) * c.tx, across = smooth(c.v0 - 1, c.v0 + 4, v) * smooth(c.v1 + 1, c.v1 - 4, v), e = c.hw + 1; // on the line: a lip that throws, and a far side that sits lower
+        out[k] += across * (.9 * smooth(-e - 9, -e - 1, u) * smooth(-e + 1, -e - 1, u) - .5 * smooth(c.hw - 1, e, u) * smooth(e + 18, e + 3, u)); }
+      const lip = slot({ ...c, hw: c.hw + 2.2 }, x, z); if (lip <= 0) continue; out[k] -= deep * f; mask[k * 4 + 3] = Math.max(mask[k * 4 + 3], Math.max(f, .55 * lip) * 255); mask[k * 4 + 1] *= 1 - f; mask[k * 4 + 2] *= 1 - f; } }
+  const rocks = []; for (let n = 0; n < 30000 && rocks.length < 700; n++) { const x = hash(n, 1) * 1980 - 990, z = 80 + hash(n, 2) * 3960, k = (z / 2 | 0) * NX + ((x / 2 | 0) + 512); if (line[k] > .01 || mask[k * 4 + 3] || camps.some(c => c.tents.some(t => Math.abs(t.x - x) < 8 && Math.abs(t.z - z) < 8)) || Math.abs(x - lineX(z)) < lineW(z) + 8 || mask[k * 4 + 1] / 255 < hash(n, 3) + .25) continue; rocks.push({ x, z, t: hash(n, 4) * 3.999 | 0, s: .5 + 2.4 * hash(n, 5) ** 4, r: hash(n, 6) }); }
+  return { peak: P, camps, cracks, h: out, hf: far, mask, rocks, meta: { play: { nx: NX, nz: NZ }, far: { n: 768 }, routes: [route] } };
 }
 
 /** air density, kg/m³, in the standard atmosphere, scaled so that the home mountain keeps its .96 at 2800 m */
