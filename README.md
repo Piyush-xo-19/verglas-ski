@@ -89,7 +89,8 @@ The skier is stepped 240 times a second.
 
 - **Edges:** the turn radius comes from the ski's sidecut and how far it is tipped, so more lean carves a tighter arc. Ask for more grip than the snow has and the skis skid.
 - **Balance:** lean is set by speed and turn radius, the same way it is for a real skier.
-- **Drag:** air resistance depends on stance, which is why a tuck is faster. Powder, groomed snow and ice each have their own friction and grip.
+- **Drag:** air resistance depends on stance. Powder, groomed snow and ice each have their own friction and grip.
+- **Tuck:** less air to push, less snow to push aside, flatter skis, and on top of that a pull down the slope that is stronger than the real thing, so that it can be felt within a second. The bar under the speed fills while the tuck is held.
 - **Air:** spin is set at take-off and nothing adds to it in flight. Tucking or grabbing speeds the rotation up and opening out slows it down.
 - **Deep snow:** off the piste the skis sink, slow down and cut a trench with raised rims that stays in the snow.
 - **Landings:** the legs absorb what they can. Land too hard, too crooked or too far over and the skier falls as a ragdoll.
