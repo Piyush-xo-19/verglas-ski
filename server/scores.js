@@ -56,7 +56,7 @@ function apply(d, o) {
  * cache: get(k), set(k, v, {ttl}) shared between instances, may forget at any time.   later(promise): lets work go on after the answer
  */
 export function scores({ store, cache = null, now = Date.now, hidden = [], later = p => p }) {
-  const K = 'verglas:scores', hid = new Set(hidden), hits = new Map(); let mem = null, wait = [], busy = null, down = 0;
+  const K = 'verglas:scores', hid = new Set(hidden), hits = new Map(); let mem = null, wait = [], busy = null, down = 0, hold = 0;
   const soon = p => p && Promise.race([p.catch(() => null), new Promise(z => setTimeout(z, 900, null))]), share = (k, v, ttl) => soon(cache?.set(k, v, { ttl })), ask = k => soon(cache?.get(k));   // a slow cache must not hold anybody up
   const keep = (doc, etag) => { mem = { doc, etag, seen: now(), at: now(), late: mem?.late || [] }; share(K, { doc, etag, seen: mem.seen }, 864e2); return mem; };
   async function origin() {
@@ -81,10 +81,10 @@ export function scores({ store, cache = null, now = Date.now, hidden = [], later
       const d = structuredClone(s.doc); let hit = false; for (const o of ops) hit = apply(d, o) || hit;
       const done = saved => { for (const q of mine) q.ok({ doc: d, saved }); };
       if (!hit) { if (s.late.length) { mem.late = []; share(K + ':late', [], 864e2); } return done(true); }
-      const tk = purse(s.doc) - spent, put = async () => { mem.late = ops.slice(-400); await share(K + ':late', mem.late, 864e2); done(false); }; if (tk < 1 || i > 4) return put();
+      const tk = purse(s.doc) - spent, put = async () => { mem.late = ops.slice(-400); await share(K + ':late', mem.late, 864e2); done(false); }; if (tk < 1 || i > 4 || now() < hold) return put();
       d.at = now(); d.tk = tk - 1; spent++;
       try { const e = await store.write(JSON.stringify(d), s.etag); keep(d, e); if (s.late.length || mem.late.length) { mem.late = []; share(K + ':late', [], 864e2); } return done(true); }
-      catch (e) { if (!(e instanceof Conflict)) { console.warn('scores: not written', e?.message); return put(); } const L = mem.late; s = await origin(); s.late = L; await new Promise(z => setTimeout(z, 20 + Math.random() * 120 * (i + 1))); }
+      catch (e) { const L = mem.late, was = s.etag; if (e instanceof Conflict) { s = await origin(); s.late = L; } if (!(e instanceof Conflict) || s.etag === was) { hold = now() + 6e4; /* refused, and not because somebody was faster: every further try would cost a write */ console.warn('scores: not written', e?.message); return put(); } await new Promise(z => setTimeout(z, 20 + Math.random() * 120 * (i + 1))); }
     }
   }
   const run = () => busy ||= (async () => { try { while (wait.length) { const mine = wait; try { await flush(); } catch (e) { for (const q of mine) q.no(e); } } } finally { busy = null; } })();
