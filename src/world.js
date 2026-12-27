@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { snowTiles } from './snow.js';
 import { U, PLAY, Pass, matte, NOISE, AIR, clamp, lerp, smooth } from './shared.js';
+import { PEAK, peakWorld } from './peaks.js';
 
 export const gz = async (url, load) => { const b = await load(url); return new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()); };
 function unpack(u8, nx, nz, q, base) {
@@ -49,7 +50,7 @@ vec3 rockCol(vec3 p, vec3 n, out float h) {
 
 /** a mountain face seen from far away. p: position, f: baked relief (normal x and z, sun, height of the rib or gully), o: detailed normal */
 const WALL = /* glsl */`
-uniform sampler2D uFarN; vec4 relief(vec2 p) { vec4 f = texture2D(uFarN, ((p - vec2(0., 2048.)) / 64. + ${FN / 2}.5) / ${FN}.); return vec4(f.xy * 2. - 1., f.z, f.w * 2. - 1.); }
+uniform sampler2D uFarN; uniform float uAlt; vec4 relief(vec2 p) { vec4 f = texture2D(uFarN, ((p - vec2(0., 2048.)) / 64. + ${FN / 2}.5) / ${FN}.); return vec4(f.xy * 2. - 1., f.z, f.w * 2. - 1.); }
 vec3 wall(vec3 p, vec4 f, out vec3 o) {
   vec3 n = normalize(vec3(f.x, sqrt(max(.02, 1. - dot(f.xy, f.xy))), f.y)); vec4 a = texture2D(uNoise, p.xz * .0011), b = texture2D(uNoise, mat2(.84, .54, -.54, .84) * p.xz * .0052), c = texture2D(uNoise, mat2(.48, .88, -.88, .48) * p.xz * .021); vec2 tw = pow(abs(n.xz) + .02, vec2(3.)); tw /= tw.x + tw.y;
   vec2 u = vec2(p.z, p.x) + (b.rg - .5) * 40.; vec4 r = texture2D(uNoise, vec2(u.x * .0113, p.y * .0041) + a.ba) * tw.x + texture2D(uNoise, vec2(u.y * .0113, p.y * .0041) + a.ba) * tw.y;
@@ -58,20 +59,24 @@ vec3 wall(vec3 p, vec4 f, out vec3 o) {
   float k = st - .385 + f.w * .17 + (r.b - .5) * .26 + (b.b - .5) * .34 + (c.b - .5) * .24 * near + (a.b - .5) * .46 + (a.a - .5) * .20, rk = smoothstep(-.005, .035 + .05 * (1. - near), k);
   vec2 s = (b.rg - .5) * .34 + (c.rg - .5) * .34 * near; vec3 q = vec3(tw.y * (r.r - .5), (r.g - .5) * .8, tw.x * (r.r - .5)); o = normalize(n - vec3(s.x, 0., s.y) * (.25 + .8 * st) - q * rk * .9);
   vec3 d = mix(vec3(.070, .072, .080), vec3(.215, .202, .192), smoothstep(.26, .76, r.a * .6 + c.a * .4)); d = mix(d, vec3(.17, .125, .095), .45 * smoothstep(.52, .70, a.a * .5 + r.b * .5));
-  float tr = smoothstep(2150., 1750., p.y + (a.b - .5) * 700. + (b.b - .5) * 300.) * smoothstep(.46, .62, c.a * .30 + b.a * .40 + a.a * .30) * smoothstep(.62, .8, n.y); if (tr > .01) tr *= mix(.55, smoothstep(.44, .56, texture2D(uNoise, p.xz * .13).b), near);
+  float tr = smoothstep(2150., 1750., p.y + uAlt + (a.b - .5) * 700. + (b.b - .5) * 300.) * smoothstep(.46, .62, c.a * .30 + b.a * .40 + a.a * .30) * smoothstep(.62, .8, n.y); if (tr > .01) tr *= mix(.55, smoothstep(.44, .56, texture2D(uNoise, p.xz * .13).b), near);
   return mix(mix(vec3(.90, .925, .955), d, rk), vec3(.055, .075, .065), tr * .85);
 }`;
 
 export class World {
   constructor(renderer, scene, load) { this.r = renderer; this.scene = scene; this.load = load; }
   async init(onp) {
-    const L = this.load, meta = this.meta = JSON.parse(new TextDecoder().decode(await L('assets/world.json'))); this.routes = meta.routes;
+    const L = this.load; U.uAlt.value = 0; let meta;
+    if (PEAK) { const w = await peakWorld(PEAK, L, gz, unpack); this.peak = w.peak; meta = this.meta = w.meta; this.routes = meta.routes; U.uAlt.value = w.peak.off; onp?.(.5); this.nx = meta.play.nx; this.nz = meta.play.nz; this.h = w.h; this.nf = meta.far.n; this.hf = w.hf; this.mask = w.mask; this.trees = []; this.rocks = w.rocks; }
+    else {
+    meta = this.meta = JSON.parse(new TextDecoder().decode(await L('assets/world.json'))); this.routes = meta.routes;
     const [p, f, m, o] = await Promise.all(['play', 'far', 'mask', 'objects'].map(n => gz(`assets/${n}.bin`, L))); onp?.(.5);
     this.nx = meta.play.nx; this.nz = meta.play.nz; this.h = unpack(p, this.nx, this.nz, meta.play.q, meta.play.base); this.nf = meta.far.n; this.hf = unpack(f, this.nf, this.nf, meta.far.q, meta.far.base);
     const N = this.nx * this.nz; this.mask = new Uint8Array(N * 4); for (let k = 0; k < 4; k++) for (let i = 0, s = k * N; i < N; i++) this.mask[i * 4 + k] = m[s + i];
     const obj = (off, n) => { const u16 = new Uint16Array(o.buffer.slice(off, off + n * 4)), l = []; for (let i = 0; i < n; i++) l.push({ x: u16[i] / 32 - 1024, z: u16[n + i] / 16, t: o[off + n * 4 + i], s: o[off + n * 5 + i] / 64, r: o[off + n * 6 + i] / 255 }); return l; };
     const keep = this.keep || (() => true); this.trees = obj(0, meta.trees).filter(keep); this.rocks = obj(meta.trees * 7, meta.rocks).filter(keep);
     this.sculpt?.();   // the village is dug into the slope before anything reads the ground
+    }
     U.uH.value = f32(this.h, this.nx, this.nz); const mt = new THREE.DataTexture(this.mask, this.nx, this.nz, THREE.RGBAFormat); mt.magFilter = mt.minFilter = THREE.LinearFilter; mt.needsUpdate = true; U.uMask.value = mt; U.uFar.value = f32(this.hf, this.nf, this.nf);
     this.noiseTex(); snowTiles(this.r); onp?.(.6); this.bakes(); this.terrain(); this.farRange(); this.trails(); onp?.(.8);
   }
@@ -229,7 +234,7 @@ export class World {
         vec2 p = vW.xz * .00032 + uTime * .0006, w = vec2(fbm(p * 1.7), fbm(p * 1.7 + 8.)); vec2 e = vec2(.03, 0.); float a = fbm(p + w), ax = fbm(p + e.xy + w), ay = fbm(p + e.yx + w); vec3 n = normalize(vec3(a - ax, .055, a - ay)); float fine = fbm(p * 7. + w * 3.);
         float al = smoothstep(-40., 130., vW.y - h + (a - .5) * 260. + (fine - .5) * 90.) * smoothstep(23000., 15000., length(vW.xz - vec2(0., 2048.))); vec3 V = normalize(vRel); float mu = max(dot(V, uSunDir), 0.);
         vec3 c = textureLod(uSkyCube, vec3(n.x, 1.2, n.z), 6.).rgb * (.75 + .5 * a) + uSunCol * (.20 * max(dot(n, uSunDir), 0.) + .10 * pow(mu, 8.)) * (.8 + .4 * fine); gl_FragColor = vec4(applyAir(c * uValley.w, vRel), al); }` }));
-    this.sea.position.y = 1500; this.sea.renderOrder = 2; this.scene.add(this.sea);
+    this.sea.position.y = 1500; this.sea.visible = !this.peak; /* from a real summit one should see the real valleys */ this.sea.renderOrder = 2; this.scene.add(this.sea);
   }
 
   // ---- deformable snow: two scrolling windows, wrapped so nothing is ever copied

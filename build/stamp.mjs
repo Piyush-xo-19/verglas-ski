@@ -9,7 +9,7 @@ const assets = Object.fromEntries(list('assets').map(f => [f, hash(f)])), vendor
 const edit = (f, fn) => fs.writeFileSync(at(f), fn(fs.readFileSync(at(f), 'utf8')));
 const tag = s => s.replace(/assets\/[\w./-]+\.(?:woff2|webp)/g, m => assets[m] ? `${m}?v=${assets[m]}` : m);
 const map = { three: `./vendor/three.module.js?v=${hash('vendor/three.module.js')}`, ...Object.fromEntries(vendor.map(f => [`./${f}`, `./${f}?v=${hash(f)}`])) };
-const versions = Object.fromEntries(Object.entries(assets).filter(([f]) => path.dirname(f) === 'assets').map(([f, h]) => [f.slice(7), h]));
+const versions = Object.fromEntries(Object.entries(assets).filter(([f]) => ['assets', 'assets/peaks'].includes(path.dirname(f))).map(([f, h]) => [f.slice(7), h]));
 edit('index.html', s => { const out = tag(s).replace(/<script type="importmap">.*?<\/script>/s, () => `<script>window.__v=${JSON.stringify(versions)}</script>\n<script type="importmap">${JSON.stringify({ imports: map })}</script>`); if (out === tag(s)) throw new Error('stamp: no import map in index.html'); return out; });
 edit('style.css', tag);
 console.log(`stamp: ${Object.keys(assets).length} assets, ${vendor.length} library files`);

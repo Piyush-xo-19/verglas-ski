@@ -12,7 +12,9 @@ function banner(text, w, h, bg, fg, sub) { const c = document.createElement('can
 
 export class Props {
   constructor(scene, world, crowd, village) {
-    this.s = scene; this.w = world; this.village = village; this.mat = matte({ vertexColors: true, roughness: .55 }, { key: 'prop' }); this.course = new THREE.Group(); scene.add(this.course); this.gates = []; this.arena = new Arena(this, crowd); this.start(); this.markers(); this.lift(); this.dye();
+    this.s = scene; this.w = world; this.village = village; this.mat = matte({ vertexColors: true, roughness: .55 }, { key: 'prop' }); this.course = new THREE.Group(); scene.add(this.course); this.gates = []; this.arena = new Arena(this, crowd);
+    if (world.peak) { this.hut = []; this.wand = new THREE.Object3D(); this.towers = []; this.arena = { big: false, build: () => [], update() {}, celebrate() {}, edge: () => 0 }; this.markers(); return; }   // a real mountain: poles down the line, and nothing else
+    this.start(); this.markers(); this.lift(); this.dye();
   }
   mesh(parts, parent = this.s, shadow = true) { const m = new THREE.Mesh(mergeGeometries(parts.map(g => g.index ? g.toNonIndexed() : g)), this.mat); m.castShadow = shadow; m.receiveShadow = true; parent.add(m); return m; }
   sign(tex, w, h, parent, x, y, z, ry = 0) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), matte({ map: tex, roughness: .8, side: THREE.DoubleSide }, { key: 'sign' })); m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = true; m.receiveShadow = true; parent.add(m); return m; }
@@ -61,6 +63,7 @@ export class Props {
     if (kind === 'gs') { let i = 0; for (let z = 132; z < this.finZ - 34; z += 30 + 2.5 * Math.sin(i * 1.7)) { if (r.jumps.some(j => z > j[1] - 40 && z < j[1] + 60)) continue; const s = i % 2 ? -1 : 1, off = 2.5 + .6 * Math.sin(i * .9), c = i % 2 ? BLUE : RED, x = X(z) + s * off; this.gates.push({ z, x0: x, x1: x + s * 7.5, s, n: i, P: [flag(x, z, c, .72), flag(x + s * 7.5, z, c, .72)] }); i++; } }
     else if (kind === 'dh') { let i = 0; for (let z = 300; z < this.finZ - 120; z += 280) { let zz = z; if (r.jumps.some(j => zz > j[1] - 40 && zz < j[1] + 80)) zz += 90; const hw = lerp(w.routeW(r, zz) * .52, 6.8, this.village.lead(X(zz), zz)); this.gates.push({ z: zz, x0: X(zz) - hw, x1: X(zz) + hw, s: 0, n: i, P: [flag(X(zz) - hw, zz, RED, 1.1), flag(X(zz) + hw, zz, RED, 1.1)] }); i++; } }
     const z = this.finZ, x = X(z), g = new THREE.Group(); g.position.set(x, 0, z); this.course.add(g); this.finX = x; this.finW = 12;
+    if (w.peak) { const H = q => w.height(x + q * this.finW, z); this.mesh([-1, 1].map(q => cyl(.09, .11, 5.4, q * this.finW, H(q) + 2.6, 0, DARK)), g); this.board(banner('BASE', this.finW * 2, 1.5, '#b81f1a', '#f2efe8'), this.finW * 2, 1.5, g, 0, Math.max(H(-1), H(1)) + 4.4, 0); }   // the line ends at a banner
     this.village.obst?.set(kind); w.solids = [...this.towers, ...this.arena.build(g, kind, r, x, z, this.finW)]; this.village.funnel(s => this.arena.big ? [this.arena.edge(s, 3880) + s * .6, 3881] : [X(3880) + s * 26, 3881]);
   }
   /** racing line through the gates */
@@ -76,6 +79,7 @@ export class Props {
     this.knock(s, live);
     if (this.bent?.size) { const M = M4(), q = new THREE.Quaternion(), e = new THREE.Vector3(); for (const p of this.bent) { p.v += (-p.a * 42 - p.v * 3.2) * dt; p.a += p.v * dt; if (p.a > 1.45) { p.a = 1.45; p.v = 0; } if (Math.abs(p.a) + Math.abs(p.v) < .004) { p.a = p.v = 0; this.bent.delete(p); } p.m.setMatrixAt(p.i, M.makeRotationFromQuaternion(q.setFromAxisAngle(e.set(Math.cos(p.ax), 0, -Math.sin(p.ax)), p.a)).setPosition(p.x, p.y, p.z)); p.m.instanceMatrix.needsUpdate = true; } }
     for (const g of this.gates) { if (Math.abs(g.z - cam.position.z) > 700) { for (const p of g.P) p.g.visible = false; continue; } for (const p of g.P) { p.g.visible = true; if (p.a || p.v) { p.v += (-p.a * 42 - p.v * 3.2) * dt; p.a += p.v * dt; if (p.a > 1.45) { p.a = 1.45; p.v = 0; } if (Math.abs(p.a) + Math.abs(p.v) < .002) p.a = p.v = 0; p.g.quaternion.setFromAxisAngle(new THREE.Vector3(Math.cos(p.ax), 0, -Math.sin(p.ax)), p.a); } } }
+    if (!this.chairs) return;
     this.lt += dt * 2.6; const m = M4(), o = this._o ||= new THREE.Vector3(), tot = this.len * 2; for (let i = 0; i < this.nc; i++) { let d = (i * tot / this.nc + this.lt) % tot, up = 1; if (d > this.len) { d = tot - d; up = -1; } let q = 0; while (q < this.span.length - 1 && d > this.span[q].l) d -= this.span[q++].l; this.at(this.span[q], d / this.span[q].l, up, this.nx, this.nz, o); m.makeRotationY(this.dir + (up > 0 ? 0 : Math.PI)); m.setPosition(o); this.chairs.setMatrixAt(i, m); } this.chairs.instanceMatrix.needsUpdate = true;
   }
 }

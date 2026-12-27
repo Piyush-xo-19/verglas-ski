@@ -60,7 +60,7 @@ export class Sky {
     // sun colour after the atmosphere (matches the shader's extinction)
     const m = 1 / (Math.sin(el) + .15 * Math.pow(t.el + 3.885, -1.253)) * .74, T = [5.8e-6, 13.5e-6, 33.1e-6].map((b, i) => Math.exp(-(b * 8000 * m + 5.5e-6 * 1200 * m * .6 + [.65e-6, 1.88e-6, .085e-6][i] * 15000 * m)));
     U.uSunCol.value.set(...T).multiplyScalar(19 * t.sun);
-    U.uHaze.value.set(t.haze, 1700, 1400, st * 3.4e-3); U.uValley.value.set(7e-3 * t.valley, 1480, 60, st ? .9 : 1.12); U.uDust.value = 2.6e-4 * t.dust;
+    U.uHaze.value.set(t.haze, U.uAlt.value ? 500 : 1700, 1400, st * 3.4e-3); U.uValley.value.set(U.uAlt.value ? 0 : 7e-3 * t.valley, /* the real mountains go far below the home valley, which lies under cloud */ 1480, 60, st ? .9 : 1.12); U.uDust.value = 2.6e-4 * t.dust;
     this.cc.update(this.r, this.s); U.uSkyCube.value = this.rt.texture;
     // the same sky as nine numbers for everything matte
     if (!this.shP) { this.shT = new THREE.WebGLRenderTarget(9, 1, { type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false }); this.shP = new Pass(`uniform samplerCube uSkyCube; void main(){ int k = int(gl_FragCoord.x); vec3 s = vec3(0.); for (int i = 0; i < 384; i++) { float y = 1. - (float(i) + .5) / 192., r = sqrt(1. - y * y), a = float(i) * 2.399963; vec3 d = vec3(cos(a) * r, y, sin(a) * r);

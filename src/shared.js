@@ -10,7 +10,7 @@ export const U = {
   uValley: { value: new THREE.Vector4(6e-3, 1500, 55, 1) },       // valley cloud: density, top, softness, brightness
   uPow: { value: new THREE.Vector4(1, 1, 1, 0) },                   // powder thrown into the air by an avalanche: its colour, and how much of it
   uWind: { value: new THREE.Vector2(3, 1) }, uFocus: v3(), uShadowR: { value: 50 },
-  uTrailN: { value: null }, uTrailF: { value: null }, uTrailC: { value: new THREE.Vector4(0, 0, 40, 400) }, uSnowfall: { value: 0 }, uFrame: { value: 0 }, uPix: { value: 1 }, uThin: v3(1, 1, 0), uSH: { value: Array.from({ length: 9 }, () => new THREE.Vector3()) },
+  uTrailN: { value: null }, uTrailF: { value: null }, uTrailC: { value: new THREE.Vector4(0, 0, 40, 400) }, uSnowfall: { value: 0 }, uAlt: { value: 0 }, uFrame: { value: 0 }, uPix: { value: 1 }, uThin: v3(1, 1, 0), uSH: { value: Array.from({ length: 9 }, () => new THREE.Vector3()) },
 };
 
 export const AIR = /* glsl */`

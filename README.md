@@ -53,6 +53,14 @@ The mouse takes over steering as soon as it is moved, and A or D takes it back. 
 
 Every event runs on each of the three lines, at dawn, noon, golden hour or in a storm. Any run can be watched again from several cameras. Cameras are chase, drone, helmet and broadcast.
 
+## 8000 m peaks and the Alps
+
+**8000 m peaks and the Alps** on the title screen opens twenty real mountains: all fourteen eight-thousanders, and Mont Blanc, Monte Rosa, the Matterhorn, the Jungfrau, the Eiger and the Grossglockner. The shape of each one, and of the ranges around it, is cut from the Copernicus GLO-30 elevation model (one height every 30 m). You start on the summit and ride 4 km of a line searched on that terrain, 1.5 to 3.3 km down. The altitude on screen is the true one, and the air is as thin as it is up there.
+
+What is not real: the snow, the rock's ledges and ribs finer than 30 m, and snow laid into the line where it would otherwise run over a cliff. The lines were computed from the elevation data; they are not the routes mountaineers or ski mountaineers have taken. Free ride only, alone for now, and not in the single-file version.
+
+`tools/peaks.py` cuts the terrain and searches the lines, `tools/portraits.py` renders the pictures in Blender.
+
 ## Riding with friends
 
 Choose *Ride with friends*, open a room and send the link. Whoever opens it stands next to you at the start hut; up to five can ride together. With a code instead of the link, use *Join by code*, which also works from a controller.
@@ -109,6 +117,8 @@ The one helping hand is *Landing assist*, which gently lines the skis up with th
 The models ship gzipped. After rebuilding one: `gzip -9 -n -c skier.glb > assets/skier.glb.bin`.
 
 ## Credits
+
+The real mountains use the Copernicus DEM GLO-30: © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme take no responsibility for how it is used here.
 
 - [three.js](https://threejs.org), MIT licence
 - Human body: MakeHuman / MPFB base mesh and morph targets, CC0

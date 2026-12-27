@@ -2,6 +2,7 @@
 // World axes: +Z is downhill, +Y up; facing +Z, left is +X. Yaw 0 looks down +Z and grows to the left.
 import * as THREE from 'three';
 import { clamp, lerp, smooth, damp } from './shared.js';
+import { airAt } from './peaks.js';
 const V = () => new THREE.Vector3(), wrap = a => { a = (a + Math.PI) % (2 * Math.PI); return a < 0 ? a + Math.PI : a - Math.PI; };
 /** the flat heading whose projection onto the slope n points along d. Reading d's heading straight off would be a few degrees out on any traverse */
 const headingOf = (d, n) => { const k = d.y / n.y; return Math.atan2(d.x - k * n.x, d.z - k * n.z); };
@@ -27,7 +28,7 @@ export class Skier {
     this.speed = this.v.length(); this.top = Math.max(this.top, this.speed); this.dist += this.speed * dt; this.impact = damp(this.impact, 0, 6, dt); this.plant = Math.max(0, this.plant - dt);
     if (!Number.isFinite(this.c.x + this.v.x)) this.reset(0, 40, 0);
   }
-  drag(cda, dt) { const rel = this.t1.copy(this.v).sub(this.wind), s = rel.length(); this.acc.addScaledVector(rel, -.5 * .96 * cda * this.draft * s / MASS); }      // air at ~2800 m, -8 C
+  drag(cda, dt) { const rel = this.t1.copy(this.v).sub(this.wind), s = rel.length(); this.acc.addScaledVector(rel, -.5 * (this.w.peak ? airAt(this.c.y + this.w.peak.off) : .96) * cda * this.draft * s / MASS); }      // air at ~2800 m, -8 C; on the real mountains it thins with altitude
   stepGround(i, dt) {
     const w = this.w, c = this.c, v = this.v, h = w.height(c.x, c.z, this.g), n = this.n, m = w.masks(c.x, c.z, this.m), px = n.x, pz = n.z; n.set(-this.g.x, 1, -this.g.z).normalize(); this.rough = damp(this.rough, (Math.abs(n.x - px) + Math.abs(n.z - pz)) / dt, 8, dt);
     const d = this.d = (c.y - h) * n.y, dd = v.dot(n); this.basis(); const powder = 1 - m.groom, ice = m.ice, rock = w.bare(c.x, c.z) > .55; this.powder = powder; this.ice = ice; this.slopeDeg = Math.acos(n.y) * 57.3;
