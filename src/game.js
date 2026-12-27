@@ -106,7 +106,7 @@ export class Game {
   /** on a real mountain: camps are called out as they are passed, crevasses are warned of, and they swallow who drops into one */
   expedition() {
     const s = this.sk, w = this.world, R = this.run; if (s.mode === 'crash') return;
-    const n = R.camp ||= 0, c = w.camps[n]; if (c && s.c.z > c.z) { R.camp++; this.ui.msg(c.name, `${Math.round(w.height(s.c.x, s.c.z) + w.peak.off).toLocaleString('en')} m`); this.audio.beep(true); }
+    const n = R.camp ||= 0, c = w.marks[n]; if (c && s.c.z > c.z) { R.camp++; this.ui.msg(c.name, `${Math.round(w.height(s.c.x, s.c.z) + w.peak.off).toLocaleString('en')} m`); this.audio.beep(true); }
     if ((R.warned ||= 0) < 3) { const k = w.cracks.find(q => q.z > s.c.z + 20 && q.z < s.c.z + 75 && q !== R.last && Math.abs(q.x - w.routeX(w.routes[0], q.z)) < 1); if (k) { R.last = k; R.warned++; this.ui.msg('Crevasse ahead', 'Jump it, or cross on the snow bridge'); } }
     const k = w.crack(s.c.x, s.c.z); if (k && s.c.y - w.height(s.c.x, s.c.z) < 2.2) { const z = Math.min(k.z + 18, this.props.finZ - 50); this.safe = this.safe2 = { x: w.routeX(w.routes[0], z), z, yaw: 0 }; this.tumble('crevasse'); }
   }

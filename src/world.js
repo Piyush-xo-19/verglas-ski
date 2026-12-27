@@ -67,7 +67,7 @@ export class World {
   constructor(renderer, scene, load) { this.r = renderer; this.scene = scene; this.load = load; }
   async init(onp) {
     const L = this.load; U.uAlt.value = 0; let meta;
-    if (PEAK) { const w = await peakWorld(PEAK, L, gz, unpack); this.peak = w.peak; meta = this.meta = w.meta; this.routes = meta.routes; U.uAlt.value = w.peak.off; onp?.(.5); this.nx = meta.play.nx; this.nz = meta.play.nz; this.h = w.h; this.nf = meta.far.n; this.hf = w.hf; this.mask = w.mask; this.trees = []; this.rocks = w.rocks; this.camps = w.camps; this.cracks = w.cracks; }
+    if (PEAK) { const w = await peakWorld(PEAK, L, gz, unpack); this.peak = w.peak; meta = this.meta = w.meta; this.routes = meta.routes; U.uAlt.value = w.peak.off; onp?.(.5); this.nx = meta.play.nx; this.nz = meta.play.nz; this.h = w.h; this.nf = meta.far.n; this.hf = w.hf; this.mask = w.mask; this.trees = []; this.rocks = w.rocks; this.camps = w.camps; this.cracks = w.cracks; this.marks = w.marks; this.blocks = w.blocks; this.sections = w.sections; }
     else {
     meta = this.meta = JSON.parse(new TextDecoder().decode(await L('assets/world.json'))); this.routes = meta.routes;
     const [p, f, m, o] = await Promise.all(['play', 'far', 'mask', 'objects'].map(n => gz(`assets/${n}.bin`, L))); onp?.(.5);
@@ -91,7 +91,7 @@ export class World {
     const y = y0 * q0 + y1 * q1 + y2 * q2 + y3 * q3; return this.solid ? this.solid.over(x, z, y, g) : y;
   }
   normal(x, z, out) { const g = this._g ||= { x: 0, z: 0 }; this.height(x, z, g); return out.set(-g.x, 1, -g.z).normalize(); }
-  masks(x, z, out) { const u = clamp((x - PLAY.x0) * .5 - .5, 0, this.nx - 1.001), v = clamp(z * .5 - .5, 0, this.nz - 1.001), c = k => tap(this.mask, this.nx, this.nz, u, v, k); out.groom = c(0); out.rock = c(1); out.ice = c(2); out.trees = c(3); return out; }   // blended as the snow is drawn, so grip does not jump at an edge
+  masks(x, z, out) { const u = clamp((x - PLAY.x0) * .5 - .5, 0, this.nx - 1.001), v = clamp(z * .5 - .5, 0, this.nz - 1.001), c = k => tap(this.mask, this.nx, this.nz, u, v, k); out.groom = c(0); out.rock = c(1); out.ice = c(2); out.trees = c(3); if (this.peak) out.groom = 88 / 255; return out; }   // blended as the snow is drawn, so grip does not jump at an edge
   /** the crevasse a place is well inside of, if any (real mountains only) */
   crack(x, z, min = .7) { if (this.cracks) for (const c of this.cracks) if (Math.abs(c.z - z) < 70 && slot(c, x, z) > min) return c; return null; }
   /** how much bare rock shows at a place, 0..1: the sum the snow shader does, without the finest grain. Only rock that can be seen may take a skier's balance */
@@ -167,7 +167,7 @@ export class World {
       fragPars: `varying vec3 vW; uniform sampler2D uMask; uniform float uTime, uSnowfall, uPix; uniform sampler2D uSnowA, uSnowB; ${ROCK} ${WALL} ${TRAIL} ${NOISE} vec4 sh_; vec4 mk_; vec4 tr_; vec2 tg_; float rk_, ts_, cv_; vec3 nW_; float glint_;`,
       fragColor: `{
         vec2 uv = playUV(vec2(vW.x, max(vW.z, 7.))), p = vW.xz; float d = length(vRel); sh_ = texture2D(uShade, uv); mk_ = texture2D(uMask, uv); tr_ = trail(p, tg_); ts_ = 1.; { vec2 e = abs(p - uTrailC.xy); float w = 1. - smoothstep(uTrailC.z * .32, uTrailC.z * .42, max(e.x, e.y)); if (w > 0.) { float l = max(length(uSunDir.xz), .05); vec2 L = uSunDir.xz / l; ts_ = mix(1., trailSun(p, L, uSunDir.y / l + dot(sh_.xy, L) / sqrt(max(.05, 1. - dot(sh_.xy, sh_.xy)))), w); } }
-        nW_ = normalize(vec3(sh_.x, sqrt(max(.02, 1. - dot(sh_.xy, sh_.xy))), sh_.y)); float gr = smoothstep(.35, .75, mk_.r), near = 1. - smoothstep(6., 45., d), mid = 1. - smoothstep(60., 420., d);
+        nW_ = normalize(vec3(sh_.x, sqrt(max(.02, 1. - dot(sh_.xy, sh_.xy))), sh_.y)); float gr = uAlt != 0. ? 0. : smoothstep(.35, .75, mk_.r), near = 1. - smoothstep(6., 45., d), mid = 1. - smoothstep(60., 420., d);
         vec4 n1 = vec4(.5); if (d < 46.) n1 = texture2D(uNoise, p * vec2(.90, .55)); vec4 n2 = texture2D(uNoise, p * .173 + .3), n3 = texture2D(uNoise, p * mat2(.8, .6, -.6, .8) * vec2(.052, .021)), n4 = texture2D(uNoise, p * .0093);
         // the relief of the snow itself. Each tile is laid twice, turned and at another size, and a slow pattern chooses between the two, so no repetition shows
         const mat2 Ma = mat2(.62, .7846, -.7846, .62), Mb = mat2(.966, .2588, -.2588, .966); float wa = smoothstep(.44, .56, n2.a * .5 + n3.b * .5), wb = smoothstep(.45, .55, n4.a), quiet = 1. - smoothstep(.0, .02, tr_.r + tr_.g);
@@ -183,7 +183,7 @@ export class World {
         s += tg_ * 1.15; float tk = clamp(tr_.r * 9., 0., 1.);
         nW_ = normalize(nW_ + vec3(-s.x, 0., -s.y));
         float rh = 1.; vec3 rc = vec3(.2); // on the outer walls snow lies across the ledges in gullies, so the strata never read as stripes
-        float gu = texture2D(uNoise, p * mat2(.94, .34, -.34, .94) * vec2(.0036, .0105) + .17).b * .6 + n4.b * .4, mg = mk_.g * mix(1., .30 + 1.0 * smoothstep(.42, .60, gu), smoothstep(380., 480., abs(p.x + 30.))); if (mg > .05) rc = rockCol(vW, nW_, rh);   // rock cannot win below that
+        float gu = texture2D(uNoise, p * mat2(.94, .34, -.34, .94) * vec2(.0036, .0105) + .17).b * .6 + n4.b * .4, mg = mk_.g * mix(1., .30 + 1.0 * smoothstep(.42, .60, gu), smoothstep(380., 480., abs(p.x + 30.))); if (mg > .05) rc = rockCol(vW, nW_, rh); if (uAlt != 0.) rc = mix(rc, vec3(.30, .21, .10) * (.45 + 2.2 * dot(rc, vec3(.333))) * (.72 + .56 * texture2D(uNoise, vec2(vW.y * .09 + n2.b * .06, p.x * .004)).b), smoothstep(.2, .8, mk_.r)); /* the Yellow Band */   // rock cannot win below that
         rk_ = smoothstep(.47, .54, mg + (rh - 1.) * .34 + (n2.b - .5) * .3 * mg - .6 * smoothstep(.80, .93, nW_.y + (n1.b - .5) * .2));
         float tk0 = clamp(tr_.r * 9., 0., 1.); vec3 sn = mix(vec3(.905, .925, .950), vec3(.850, .880, .925), gr * .7); sn = mix(sn, vec3(.70, .79, .87), smoothstep(.35, .9, mk_.b) * (.45 + .4 * n2.b)); sn *= (1. - .10 * (n4.b - .5) - .05 * (n2.b - .5) * mid) * mix(1., .80 + .40 * cv_, 1. - .5 * tk0); sn = mix(sn, sn * vec3(.93, .955, .985), scr * .7);
         sn = mix(sn, sn * vec3(.90, .94, .985), tk * .55); if (uAlt != 0.) sn = mix(sn, vec3(.07, .22, .36), smoothstep(.12, .75, mk_.a)); /* on the real mountains this channel marks crevasses: blue ice */ float lit = (uAlt != 0. ? 0. : 1.) * smoothstep(.35, .95, mk_.a) * smoothstep(.60, .72, n1.a * .5 + n2.a * .5) * near; sn = mix(sn, vec3(.30, .28, .25), lit * .10);
