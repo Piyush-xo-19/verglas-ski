@@ -5,7 +5,7 @@
   "installCommand": null,
   "outputDirectory": ".",
   "regions": ["bom1"],
-  "functions": { "api/ws.js": { "maxDuration": 300 } },
+  "functions": { "api/ws.js": { "maxDuration": 300 }, "api/scores.js": { "maxDuration": 20 } },
   "headers": [
     { "source": "/(assets|vendor)/(.*)", "has": [{ "type": "query", "key": "v" }], "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] }
   ]

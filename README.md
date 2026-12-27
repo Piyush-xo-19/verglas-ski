@@ -14,7 +14,7 @@ A cinematic downhill skiing game that runs in the browser (three.js, WebGL 2). F
 python3 -m http.server 8000
 ```
 
-Then open `http://localhost:8000`. That is enough for riding alone. To try co-op on your own computer as well, start the game together with its small co-op server (Node 20 or newer):
+Then open `http://localhost:8000`. That is enough for riding alone. To try co-op and the leaderboard on your own computer as well, start the game together with its small server (Node 22 or newer):
 
 ```bash
 npm install && node tools/serve.mjs 8000
@@ -69,6 +69,20 @@ What the game makes up: on the five scanned mountains, the shape of the snow und
 Slopes are steeper than any piste. Brake early, side-slip, and turn where it is wide: skis hold on 50 degrees of snow and much less on ice. Crevasses across the line can be jumped or passed on the snow bridge. Rock does not make you fall here. Free ride only, alone for now, and not in the single-file version.
 
 `tools/sources.py` downloads the open data, `tools/peaks.py` builds the mountains from it, `tools/portraits.py` renders the pictures of the menu in Blender and `tools/camp.py` the tents.
+
+## World leaderboard
+
+*World leaderboard* on the title screen shows the first hundred of every event on every line, and of each of the twenty mountains. After a run the results tell you where it would put you. Nothing is sent until you choose *Join*; from then on every run you finish alone counts, with your best result on each board. Others see your name, the colour of your suit, your result and your top speed. *Take my results down* removes all of it. Runs with friends are not on it, nor are runs from before you had this version.
+
+How it works, and its limits:
+
+- `server/scores.js` holds the rules, `api/scores.js` connects it to a private file in Vercel Blob. A few seconds into a run the game fetches a signed ticket; a result is taken only if at least as much real time has passed as the run is said to have lasted, and only if the numbers are possible on that course. The game runs in the player's browser and its source is open, so this stops made-up numbers, not a determined cheat.
+- The free plan of Vercel Blob allows 2,000 writes a month. The server spends at most about 1,650 in any thirty days. When it has to save, new results are shown at once and written together a little later.
+- Names are tidied and the worst words are refused (`server/names.js`). To hide a rider, put the id of the row into `server/hidden.js`.
+- Of an address it only counts requests, in memory, to stop floods. Nothing about it is stored.
+- On your own computer, `tools/serve.mjs` keeps a leaderboard of its own in `.scores.json`. Without a server, and in the single-file version, the game has none.
+
+`node --test server/scores.test.js` checks the rules.
 
 ## Riding with friends
 

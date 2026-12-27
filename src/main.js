@@ -16,6 +16,7 @@ import { Input } from './input.js';
 import { UI } from './ui.js';
 import { Game } from './game.js';
 import { Coop, SUITS } from './coop.js';
+import { Ranks } from './ranks.js';
 import { U, clamp } from './shared.js';
 import { dawn } from './dawn.js';
 import { PEAK, NOBODY, peakFiles } from './peaks.js';
@@ -49,7 +50,7 @@ async function boot() {
   { let n = ''; try { const gl = r.getContext(), e = gl.getExtension('WEBGL_debug_renderer_info'); n = String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); } catch { /* hidden by the browser */ } const a = /^ANGLE \((.*)\)$/.exec(n); if (a) n = a[1].split(', ')[1] || a[1]; game.gpu = n.replace(/ANGLE Metal Renderer: |\s*(\(0x[0-9a-f]+\)|Direct3D.*|OpenGL.*|vs_\d.*|\/PCIe.*)/gi, '').replace(/\((R|TM)\)/gi, '').trim(); game.shared = /intel(?!.*arc)|radeon graphics|radeon vega|swiftshader|basic render|llvmpipe/i.test(game.gpu); }
   // a friend's body: the same mesh and textures once more, with bones and colours of its own
   const body = async () => { const b = new Rig(scene, await glb('skier.glb'), meta, T, world).share(rig); post.track(b); return b; };
-  game.coop = new Coop(game, body); rig.suit(SUITS[store.me.col & 7][1]); ui.g = game; game.ui = ui; game.sk.assist = store.set.assist ? 1 : 0;
+  game.coop = new Coop(game, body); game.ranks = new Ranks(store, save); rig.suit(SUITS[store.me.col & 7][1]); ui.g = game; game.ui = ui; game.sk.assist = store.set.assist ? 1 : 0;
   // ---- resolution and quality
   let level = 0, scale = 1, lad = LADDER.auto, lname = 'auto', stale = true, asp = 0; const mobile = matchMedia('(pointer: coarse)').matches, size = () => { stale = true; };
   game.fit = () => { if (!stale) return; stale = false; const w = innerWidth || 1280, h = innerHeight || 720, k = Math.min(devicePixelRatio || 1, 2, Math.sqrt(game.quality.px / (w * h))), W = Math.max(320, Math.round(w * k)), H = Math.max(180, Math.round(h * k)); if (canvas.width !== W || canvas.height !== H) { r.setPixelRatio(1); r.setSize(W, H, false); } post.size(W, H, scale); if (asp !== w / h) { asp = w / h; post.first = true; game.cam.aspect = asp; game.cam.updateProjectionMatrix(); } };

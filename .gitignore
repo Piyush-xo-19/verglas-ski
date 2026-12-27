@@ -3,3 +3,4 @@ __pycache__/
 dist/
 *.blend1
 .vercel/
+.scores.json
