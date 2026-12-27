@@ -23,7 +23,7 @@ export class Skier {
   /** i: { steer -1..1 right+, pitch -1..1 (forward+), tuck, brake, jump, grab, push } */
   step(i, dt = STEP) {
     if (this.mode === 'crash') { this.crashT += dt; return; }
-    this.invuln = Math.max(0, this.invuln - dt); this.tuck = damp(this.tuck, i.tuck * (this.mode === 'air' ? 1 : 1 - .92 * smooth(.35, .85, Math.abs(i.steer))), 8, dt);   /* nobody carves hard from a full tuck: a big lean opens it */ this.brake = damp(this.brake, i.brake, 9, dt); this.bal = Math.min(1, this.bal + dt * .34); this.brush = damp(this.brush, 0, 5, dt);
+    this.invuln = Math.max(0, this.invuln - dt); this.tuck = damp(this.tuck, i.tuck * (this.mode === 'air' ? 1 : 1 - .3 * smooth(.6, 1, Math.abs(i.steer))), 8, dt); this.open = damp(this.open || 0, smooth(.35, .85, Math.abs(i.steer)), 8, dt);   /* the tuck holds as long as it is asked for; the hips give a little in a hard turn, so that the skis still come round */ this.brake = damp(this.brake, i.brake, 9, dt); this.bal = Math.min(1, this.bal + dt * .34); this.brush = damp(this.brush, 0, 5, dt);
     if (this.w.solid) this.w.solid.yr = this.c.y - .30; this.mode === 'air' ? this.stepAir(i, dt) : this.stepGround(i, dt); this.collide(dt);
     this.speed = this.v.length(); this.top = Math.max(this.top, this.speed); this.dist += this.speed * dt; this.impact = damp(this.impact, 0, 6, dt); this.plant = Math.max(0, this.plant - dt);
     if (!Number.isFinite(this.c.x + this.v.x)) this.reset(0, 40, 0);
@@ -44,7 +44,7 @@ export class Skier {
 
     // ---- steering: the rider commands an inclination, the skis have to earn the turn
     const f = this.fw, l = this.lf, vt = this.t2.copy(v).addScaledVector(n, -dd), s = vt.length(); const psiV = s > .6 ? headingOf(vt, n) : this.yaw, gN = Math.max(2, N / MASS);
-    const steer = Math.sign(i.steer) * Math.pow(Math.abs(i.steer), 1.2), lim = lerp(.36, 1.17, smooth(2, 13, s)) * lerp(1, .62, this.tuck) * lerp(1, .92, powder);   // 65 degrees over at full stick, as in a World Cup turn
+    const steer = Math.sign(i.steer) * Math.pow(Math.abs(i.steer), 1.2), lim = lerp(.36, 1.17, smooth(2, 13, s)) * lerp(1, .62, this.tuck * (1 - .92 * this.open)) * lerp(1, .92, powder);   // 65 degrees over at full stick, as in a World Cup turn
     this.phiC = steer * lim;
     const wn = lerp(10.5, 9.5, smooth(10, 32, s)); this.phiV += ((this.phiC - this.phi) * wn * wn - 2 * .92 * wn * this.phiV) * dt; const p0 = this.phi; this.phi += this.phiV * dt; if (p0 * this.phi < 0 && Math.abs(this.phiC) > .35 && s > 4) { this.plant = .42; this.plantSide = this.phiC > 0 ? -1 : 1; this.emit('plant'); }
     if (Math.abs(this.phi) > .15) this.turnSide = Math.sign(this.phi);
