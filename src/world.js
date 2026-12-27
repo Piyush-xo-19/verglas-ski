@@ -126,7 +126,13 @@ export class World {
     const t = clamp((s - r.s0) / 10, 0, r.n - 1.001), i = t | 0, f = t - i, a = r.tx[i] + (r.tx[i + 1] - r.tx[i]) * f, b = r.tz[i] + (r.tz[i + 1] - r.tz[i]) * f, l = Math.hypot(a, b) || 1, tx = a / l, tz = b / l; return { x: r.x[i] + (r.x[i + 1] - r.x[i]) * f + tz * d, z: r.z[i] + (r.z[i + 1] - r.z[i]) * f - tx * d, yaw: Math.atan2(tx, tz), tx, tz };
   }
   /** a place at the start, x to the left: [x, z, heading] */
-  start(x, s) { const p = this.spot(this.routes[0], s, x); return [p.x, p.z, p.yaw]; }
+  /** where one stands before the ride. A summit is not always the first metre of the line: if the ground still rises ahead, he begins on its highest point, just over the top and in the middle of its crest */
+  start(x, s) {
+    const r = this.routes[0]; if (this.top == null) { const h = (e, d = 0) => { const p = this.spot(r, 46.2 + e, d); return this.height(p.x, p.z); }, h0 = h(0); let m = .1, at = 0, side = 0; for (let e = .5; e <= 24; e += .5) { const d = h(e) - h0; if (d > m) { m = d; at = e; } } m = h(at) + .15; for (let d = -6; d <= 6; d += .5) { const y = h(at, d); if (y > m) { m = y; side = d; } } this.top = at && at + 1; this.crest = side; }
+    const p = this.spot(r, s + this.top, x + this.crest); return [p.x, p.z, p.yaw];
+  }
+  /** the altitude to show. The game's own rocks and drifts can lift a summit by some metres: there the true height counts, and further down the measured ground */
+  altitude(y) { const P = this.peak; if (!P) return y; if (this.lift == null) { const p = this.start(0, 46.2); this.y1 = this.height(p[0], p[1]); this.lift = P.metres ? P.metres - P.off - this.y1 : 0; } return y + P.off + this.lift * smooth(this.y1 - 400, this.y1 - 20, y); }
   /** where along the run a place is */
   along(r, x, z, o = this._o ||= {}) {
     if (!r.tx) { o.s = z; o.d = x - this.routeX(r, z); o.w = this.routeW(r, z); return o; }
