@@ -59,11 +59,12 @@ Every event runs on each of the three lines, at dawn, noon, golden hour or in a 
 
 What is measured:
 
-- **Shape:** Copernicus GLO-30, one height every 30 m, for each mountain and the ranges around it; summits and saddles are put back to their surveyed heights.
+- **Shape, everywhere:** Copernicus GLO-30, one height every 30 m, for each mountain and the ranges around it; summits and saddles are put back to their surveyed heights.
+- **Shape, close up, on Mont Blanc, Monte Rosa, the Matterhorn, the Jungfrau and the Eiger:** the ground scanned from the air at 2 m (swissALTI3D, LiDAR HD), used at 4 m. The crevasses on these five are the ones in the scan. They stand where they were on the day of the flight; the way goes round those that lay open across it. Where the scan ends, at the Italian border, the 30 m heights take over.
 - **Ground:** where there is rock, snow and blue ice, the colour of the rock, and the larger crevasses, read from Sentinel-2 satellite pictures of one clear day (10 m a pixel). The light and shade in the same pictures adds ribs, runnels and ice cliffs that the elevation model misses.
-- **Line:** `tools/routes.py`, from climbing routes, summits, saddles and camps mapped in OpenStreetMap, and from the pictures. Between those points the line is approximate.
+- **Line:** `tools/routes.py`, from climbing routes, summits, saddles and camps mapped in OpenStreetMap, and from the pictures. Between those points the line is approximate. On the summit ridges of Everest, Makalu, Manaslu, Broad Peak and Shishapangma it is moved, by up to 41 m, onto the crest in the elevation data.
 
-What the game makes up: everything finer than about 10 m. That is the shape of the snow underfoot, blocks and ledges, the walls of the couloirs, most crevasses, the ropes, boot tracks and tents. Named places (`src/mountains.js`) stand at the altitudes that climbing and ski-descent accounts give. Where the measured ground has a hump or a wall on the line that comes from its 30 m grid, the line is eased by a few metres. It is a game, not a guide: do not use it to plan a tour.
+What the game makes up: on the five scanned mountains, the shape of the snow underfoot and what is finer than about 4 m; on the others, everything finer than about 10 m: blocks and ledges, the walls of the couloirs, how narrow a famous ridge or gully is, most crevasses. On all of them the ropes, boot tracks and tents. Named places (`src/mountains.js`) stand at the altitudes that climbing and ski-descent accounts give. Where the measured ground has a hump or a wall on the line that comes from its 30 m grid, the line is eased by a few metres. It is a game, not a guide: do not use it to plan a tour.
 
 Slopes are steeper than any piste. Brake early, side-slip, and turn where it is wide: skis hold on 50 degrees of snow and much less on ice. Crevasses across the line can be jumped or passed on the snow bridge. Rock does not make you fall here. Free ride only, alone for now, and not in the single-file version.
 
@@ -130,6 +131,8 @@ The models ship gzipped. After rebuilding one: `gzip -9 -n -c skier.glb > assets
 The real mountains are built from open data:
 
 - Elevation: Copernicus DEM GLO-30, © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme take no responsibility for how it is used here.
+- Elevation of Monte Rosa, the Matterhorn, the Jungfrau and the Eiger, close up: swissALTI3D, source: [Federal Office of Topography swisstopo](https://www.swisstopo.admin.ch/en/free-geodata-ogd), the latest flight over each square kilometre, fetched in December 2026 and averaged onto 4 m.
+- Elevation of Mont Blanc, close up: [LiDAR HD](https://www.data.gouv.fr/datasets/mnt-lidar-hd) terrain model, source: IGN, fetched in December 2026 and averaged onto 4 m, [Licence Ouverte 2.0](https://www.data.gouv.fr/pages/legal/licences/etalab-2.0).
 - Ground: contains modified Copernicus Sentinel data 2021-2025, from the Sentinel-2 archive of Element 84 on AWS.
 - Routes and places: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the Open Database License, by way of [Overture Maps](https://overturemaps.org).
 

@@ -38,7 +38,7 @@ ROUTES = {
     # east face, beside the Hoernli ridge
     'matterhorn': [(10, 10), (190, 190), (420, 230), (780, 230), (1150, 220), (1500, 60), (1950, 330), (2380, 680), (3000, 950), (3600, 1010), (4000, 1200)],
     # Rottal saddle, Jungfraufirn
-    'jungfrau': [(-10, 0), (130, -270), (270, -430), (560, -480), (900, -560), (1350, -650), (2000, -650), (2800, -1300), (3800, -2600)],
+    'jungfrau': [(-10, 0), (130, -270), (270, -430), (1350, -650), (2000, -650), (2800, -1300), (3800, -2600)],
     # west flank
     'eiger': [(10, 0), (-380, -60), (-760, -180), (-1080, -60), (-1350, -120), (-1650, -170), (-2100, -300), (-2750, -230)],
     # normal route, Koednitz glacier
@@ -49,4 +49,6 @@ DAY = {'everest': '2025-11-17', 'k2': '2025-07-05', 'kangchenjunga': '2022-11-25
     'annapurna': '2025-10-26', 'gasherbrum-1': '2025-07-05', 'broad-peak': '2025-06-20', 'gasherbrum-2': '2025-07-05', 'shishapangma': '2022-10-17',
     'mont-blanc': '2022-04-14', 'monte-rosa': '2025-04-05', 'matterhorn': '2022-04-14', 'jungfrau': '2021-04-01', 'eiger': '2021-04-01', 'grossglockner': '2025-04-04'}
 # where a run ends, metres from the top: beyond this the glacier lies almost flat, or the snow gives out, and one would walk
+# where the way keeps to the very crest, from height to height: a mapped line and the elevation data lie up to some 60 m apart, and beside a ridge that is another place altogether
+CREST = {'everest': (8848, 8455), 'makalu': (8485, 8390), 'manaslu': (8163, 8075), 'broad-peak': (8051, 8015), 'shishapangma': (8027, 7920)}
 LEN = {'everest': 11300, 'makalu': 4700, 'cho-oyu': 5900, 'manaslu': 7450, 'nanga-parbat': 6300, 'annapurna': 4640, 'gasherbrum-1': 3950, 'gasherbrum-2': 2560, 'broad-peak': 4500, 'shishapangma': 4300, 'mont-blanc': 7600, 'matterhorn': 2500, 'jungfrau': 4350, 'grossglockner': 3560}
