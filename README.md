@@ -20,7 +20,7 @@ Then open `http://localhost:8000`. That is enough for riding alone. To try co-op
 npm install && node tools/serve.mjs 8000
 ```
 
-A current Chrome, Edge, Firefox or Safari with hardware acceleration is needed. Graphics start on Auto: while the game loads it times real frames and picks the most detail your graphics card can hold. The picture is shown at the resolution of the screen, capped on very large displays; on slower machines the scene is drawn smaller and rebuilt by temporal anti-aliasing. A quality picked by hand keeps its details and only draws fewer pixels when the card falls behind. Motion blur is off unless you turn it on in Settings.
+A current Chrome, Edge, Firefox or Safari with hardware acceleration is needed. Graphics start on Auto: while the game loads it times real frames and picks the most detail your graphics card can hold. The picture is shown at the resolution of the screen, capped on very large displays; on slower machines the scene is drawn smaller and rebuilt by temporal anti-aliasing. A quality picked by hand keeps its details and only draws fewer pixels when the card falls behind. Motion blur grows with speed. It is on from Medium graphics up, off when the system asks for reduced motion, and can be switched in Settings.
 
 If the game runs slowly, open Settings: it names the graphics card in use and the frame rate. Laptops with two graphics chips often give the browser the weak one. On Windows, go to Settings, System, Display, Graphics, add your browser and choose High performance.
 
