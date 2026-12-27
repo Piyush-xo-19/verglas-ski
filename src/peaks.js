@@ -1,13 +1,12 @@
-// Expedition mode: the real mountains. assets/peaks holds what tools/peaks.py cut out of the Copernicus elevation model:
-// the face at 4 m and the range around it at 64 m. Here the face becomes the ground the game is played on.
+// Expedition mode: the real mountains. assets/peaks holds what tools/peaks.py measured: the ground of the run at 8 m, bare rock, blue ice, crevasses,
+// the colour of the rock, the way down, and the range around it at 64 m. Here that becomes the ground the game is played on.
 import { clamp, smooth, lerp } from './shared.js';
-import { MOUNTAINS } from './mountains.js';
+import { MOUNTAINS, PEAK } from './mountains.js';
+export { PEAK };
 
-const q = new URLSearchParams(location.search);
-export const PEAK = /^[a-z0-9-]{2,24}$/.exec(q.get('m') || '')?.[0] || null;
 /** go to a mountain (or home, with nothing): the world is built once, so the page starts again */
 export function travel(id) { const u = new URL(location.href); id ? u.searchParams.set('m', id) : u.searchParams.delete('m'); u.searchParams.delete('room'); u.searchParams.set('go', id ? '1' : '0'); location.href = u.href; }
-export const peakFiles = id => ['peaks/index.json', `peaks/${id}.face.bin`, `peaks/${id}.range.bin`, 'camp.glb.bin'];
+export const peakFiles = id => [`peaks/${id}.json`, `peaks/${id}.bin`, 'camp.glb.bin'];
 
 /** on a real mountain there is no village, nothing to knock over, no one to watch */
 export const NOBODY = {
@@ -18,94 +17,165 @@ export const NOBODY = {
 const hash = (i, j) => { let h = Math.imul(i, 374761393) + Math.imul(j, 668265263) | 0; h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
 function noise(x, y) { const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j, s = u * u * (3 - 2 * u), t = v * v * (3 - 2 * v); return lerp(lerp(hash(i, j), hash(i + 1, j), s), lerp(hash(i, j + 1), hash(i + 1, j + 1), s), t) * 2 - 1; }
 
-/** how far into a crevasse a place is, 0 to 1 */
-export function slot(c, x, z) {
-  const dx = x - c.x, dz = z - c.z, u = dx * c.tx + dz * c.tz, v = dx * c.tz - dz * c.tx; if (v < c.v0 || v > c.v1 || Math.abs(u) > c.hw + 4) return 0;
-  return smooth(c.hw + 1.2, c.hw - 1, Math.abs(u - 1.6 * noise(v / 9, c.seed * 3.7))) * smooth(c.v0, c.v0 + 4, v) * smooth(c.v1, c.v1 - 4, v);
+/** half the width of the way in each kind of place: never a piste. On a ridge or in a gully there is hardly room to turn */
+const HALF = { ridge: 6.5, traverse: 7, step: 6, cliff: 11, couloir: 7.5, serac: 10, icefall: 8, band: 10, yellow: 13, face: 16, shelf: 24, cwm: 21 };
+/** how much the ground may tip to one side under the way */
+const TIP = { ridge: .16, traverse: .44, step: .16, cliff: .2, couloir: .14, serac: .2, icefall: .16, band: .24, yellow: .24, face: .24, shelf: .2, cwm: .15 };
+/** a crevasse's edge is kept in 8 bits, 5 cm a step: distance to it in metres, negative inside */
+export const GAP = 20, gapOf = a => (a - 128) / GAP;
+
+/** a few tiles of noise at 2 m a cell, that repeat after 512 m: cheap enough for millions of cells */
+function tiles() {
+  const n = 256, soft = new Float32Array(n * n), crag = new Float32Array(n * n), block = new Float32Array(n * n), P = (x, y, f, s) => { const u = x * f / n, v = y * f / n, i = u | 0, j = v | 0; let p = u - i, q = v - j; p = p * p * (3 - 2 * p); q = q * q * (3 - 2 * q); const a = (i + 1) % f, b = (j + 1) % f; return lerp(lerp(hash(i + s, j), hash(a + s, j), p), lerp(hash(i + s, b), hash(a + s, b), p), q) * 2 - 1; };
+  for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k++) { soft[k] = .6 * P(i, j, 16, 0) + .3 * P(i, j, 37, 100) + .16 * P(i, j, 83, 200); const w = 3 * P(i, j, 11, 300); crag[k] = (1 - Math.abs(P((i + w + n) % n, j, 22, 400))) * .75 + (1 - Math.abs(P(i, (j + w + n) % n, 49, 500))) * .45 + .3 * P(i, j, 110, 600) - .85; }
+  // an icefall: long blocks lying the way the crevasses run (along x), leaning, each with a height of its own, deep gaps between them
+  const cells = (fx, fy, sd, x, y, out) => { x = x * fx / n; y = y * fy / n; const a0 = Math.floor(x), b0 = Math.floor(y); let d1 = 9, d2 = 9, h = 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const ci = (a0 + a + fx) % fx, cj = (b0 + b + fy) % fy, dx = a0 + a + hash(ci + sd, cj) - x, dy = b0 + b + hash(ci + sd + 100, cj) - y, d = Math.hypot(dx * .8, dy); if (d < d1) { d2 = d1; d1 = d; const t = hash(ci + sd + 200, cj); h = t * t * 1.3 - .35 - dy * (.3 + .5 * hash(ci + sd + 300, cj)) + dx * (hash(ci, cj + sd) - .5) * .6; } else if (d < d2) d2 = d; } out[0] = h; out[1] = d2 - d1; }, c = [0, 0];
+  for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k++) { const x = i + 4 * P(i, j, 17, 610) + 2 * P(i, j, 41, 640), y = j + 3.4 * P(i, j, 13, 620) + 1.6 * P(i, j, 47, 630); cells(12, 27, 700, x, y, c); let v = c[0] - .62 * smooth(.26, .02, c[1]); cells(31, 58, 1100, x, y, c); v += .42 * c[0] - .20 * smooth(.3, .02, c[1]); block[k] = v; }
+  return { soft, crag, block };
 }
 
-export async function peakWorld(id, load, gz, unpack) {
-  const P = JSON.parse(new TextDecoder().decode(await load('assets/peaks/index.json'))).find(p => p.id === id); if (!P) throw new Error(`no mountain called ${id}`);
-  const [a, b] = await Promise.all(['face', 'range'].map(k => gz(`assets/peaks/${id}.${k}.bin`, load)));
-  const lo = unpack(a, 512, 1024, P.face.q, P.face.base), far = unpack(b, 768, 768, P.far.q, P.far.base);
-  const NX = 1024, NZ = 2048, N = NX * NZ, h = new Float32Array(N), mask = new Uint8Array(N * 4), route = { name: P.name, z0: 40, dz: 20, x: P.x, w: P.w, jumps: [] };
-  const lineX = z => { const t = clamp((z - 40) / 20, 0, P.x.length - 1.001), i = t | 0; return lerp(P.x[i], P.x[i + 1], t - i); };
-  // twice as fine, by a smooth cubic through the measured points
-  const cub = (p, t) => { const [a, b, c, d] = p; return b + .5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a))); };
-  const half = new Float32Array(NX * 1024); for (let j = 0; j < 1024; j++) for (let i = 0; i < NX; i++) { const k = i >> 1, t = (i & 1) / 2; half[j * NX + i] = cub([-1, 0, 1, 2].map(o => lo[j * 512 + clamp(k + o, 0, 511)]), t); }
-  for (let j = 0; j < NZ; j++) { const k = j >> 1, t = (j & 1) / 2, r = [-1, 0, 1, 2].map(o => clamp(k + o, 0, 1023) * NX); for (let i = 0; i < NX; i++) h[j * NX + i] = t ? cub([half[r[0] + i], half[r[1] + i], half[r[2] + i], half[r[3] + i]], t) : half[r[1] + i]; }
-  // 30 m of measurement cannot hold ledges, ribs or wind pillows: they are added where the ground is steep, and left off the line
-  const out = h.slice(), line = new Float32Array(N);
-  // ---- where each piece of ground lies along the line: by the altitude the line really has there
-  const alt = z => h[clamp(Math.round(z / 2), 0, NZ - 1) * NX + clamp(Math.round(lineX(z) / 2) + 512, 0, NX - 1)] + P.off;
-  const whenAt = m => { let z = 80; while (z < 3960 && alt(z) > m) z += 4; return z; };
-  const top = alt(80), foot = alt(3900), sections = [];
-  const M = MOUNTAINS[id] || { way: [], camps: [], ice: [] };
-  for (const [name, hi, lo, kind] of M.way) { const z0 = whenAt(hi), z1 = Math.max(whenAt(lo), z0 + (kind === 'step' ? 40 : 70)); if (z0 < 3820) sections.push({ name, z0, z1, kind }); }
-  const inside = (z, kind, ease = 40) => { let v = 0; for (const s of sections) if (s.kind === kind) v = Math.max(v, smooth(s.z0 - ease, s.z0, z) * smooth(s.z1 + ease, s.z1, z)); return v; };
-  // how wide the way is: never a piste. It opens and pinches, and in a gully or on a ridge there is hardly room to turn
-  const HALF = { ridge: 9, step: 8, cliff: 14, couloir: 8.5, serac: 13, band: 13, yellow: 16, face: 19, shelf: 27, cwm: 26 };
-  route.w = P.w.map((w, i) => { const z = 40 + i * 20; let W = clamp(w * (.72 + .42 * noise(z / 170, 3.3) + .18 * noise(z / 57, 9.1)), 12, 30); for (const s of sections) W = lerp(W, HALF[s.kind], smooth(s.z0 - 70, s.z0, z) * smooth(s.z1 + 70, s.z1, z)); return W * (z < 130 ? 1.2 : 1); });
-  const wideAt = z => { const t = clamp((z - 40) / 20, 0, route.w.length - 1.001), i = t | 0; return lerp(route.w[i], route.w[i + 1], t - i); };
-  for (let j = 0; j < NZ; j++) { const z = j * 2, cx = lineX(z), W = wideAt(z), S = { ridge: Math.max(inside(z, 'ridge'), inside(z, 'step', 20)), couloir: inside(z, 'couloir'), band: inside(z, 'band', 14), yellow: inside(z, 'yellow', 14), face: inside(z, 'face'), serac: inside(z, 'serac'), cwm: inside(z, 'cwm') }, open = smooth(70, 170, z) * smooth(3980, 3880, z), step = sections.find(s => (s.kind === 'step' || s.kind === 'cliff') && Math.abs(z - s.z0 - 16) < 30), slant = Math.hypot(1, (lineX(z + 20) - lineX(z - 20)) / 40);
-    for (let i = 0; i < NX; i++) { const k = j * NX + i, x = (i - 512) * 2, on = line[k] = smooth(W + 16, W, Math.abs(x - cx) / slant);
-      const gx = (h[j * NX + Math.min(NX - 1, i + 3)] - h[j * NX + Math.max(0, i - 3)]) / 12, gz_ = (h[Math.min(NZ - 1, j + 3) * NX + i] - h[Math.max(0, j - 3) * NX + i]) / 12, st = Math.hypot(gx, gz_), crag = smooth(.75, 1.35, st);
-      const edge = smooth(0, 60, Math.min(x + 1024, 1022 - x, 4094 - z)); // the last metres meet the range around it
-      let y = h[k] + (1 - on) * edge * (crag * (7 * (1 - Math.abs(noise(x / 34 + noise(x / 90, z / 90), z / 52))) - 4 + 2.2 * noise(x / 11, z / 14)) + .9 * noise(x / 26, z / 26)) + .22 * noise(x / 9 + 40, z / 9) * edge;
-      // ---- the way itself: wind-carved, lumpy, rolling
-      const d = Math.abs(x - cx) / slant, way = smooth(W + 14, W - 1, d), rough = 1 - .6 * S.cwm - .45 * S.face;
-      y += way * open * rough * (2.3 * noise(x / 34, z / 41) + 1.3 * noise(x / 12 + 7, z / 13) + .75 * noise(x / 6.5, z / 7.5 + 3) + .6 * Math.abs(noise((x + .5 * z) / 5, (z - .5 * x) / 19)));
-      // a ridge falls away on both sides; a gully and a serac wall rise from them
-      if (S.ridge > 0) y -= S.ridge * 15 * smooth(W + 1, W + 20, d) * smooth(W + 75, W + 35, d);
-      const wall = S.couloir * smooth(W + 1, W + 9, d) * smooth(W + 46, W + 20, d);
-      if (wall > 0) y += wall * (11 + 5 * noise(x / 13, z / 17) + 2.5 * noise(x / 5, z / 6));
-      if (S.face > 0) y += S.face * way * (.45 * Math.abs(noise(x / 5.5, z / 55)) - .2); // runnels down an ice face
-      if (S.band + S.yellow > 0) { const st = z / 13 + 1.5 * noise(x / 27, z / 45) + .4 * noise(x / 6, z / 11), f = st - Math.floor(st); y += (S.band + S.yellow) * smooth(W + 30, W + 6, d) * (2.8 * (smooth(.66, 1, f) - f) + 1.4 + 1.1 * Math.abs(noise(x / 9, z / 7))); } // tilted slabs, stepping down
-      if (S.serac > 0) y += S.serac * way * 1.5 * Math.max(0, noise(x / 10 + 3, z / 9));
-      if (step) { const v = z - step.z0 - 16; y += way * 3.2 * smooth(-18, -1, v) * smooth(5, -1, v); }
-      out[k] = y;
-      const slope = Math.atan(st) * 57.3, ledge = noise(y / 8 + 1.6 * noise(x / 55, z / 55), (x + z) / 170) + .5 * noise((x - z) / 9, y / 26); /* snow stays on the ledges and in the grooves of a face */
-      const rock = smooth(42, 54, slope + 8 * noise(x / 31, z / 31) + 4 * noise(x / 7, z / 7)) * smooth(-.55, .05, ledge) * (1 - on);
-      const ice = smooth(.25, .6, noise(x / 60 + 9, z / 90) + .5 * noise(x / 17, z / 25)) * smooth(30, 40, slope);
-      // bands of rock right across the way, with tongues of snow through them; ice on the faces; rock in the gully walls
-      const tongue = smooth(.15, .6, noise(x / 8 + 5, z / 23)), bandRock = Math.max(S.band, S.yellow) * smooth(W + 30, W + 6, d) * (1 - .8 * tongue) * smooth(-.8, -.25, noise(x / 19, z / 8) + .5 * noise(x / 6, z / 5));
-      const wallRock = wall * smooth(-.35, .2, noise(y / 6 + noise(x / 20, z / 20), z / 40));
-      const R = Math.max(rock, bandRock, wallRock);
-      mask[k * 4] = S.yellow * smooth(W + 40, W + 10, d) * 255 + .5 | 0; /* on the real mountains this channel tints the rock yellow */ mask[k * 4 + 1] = R * 255 + .5 | 0; mask[k * 4 + 2] = Math.max(ice, S.face * smooth(-.45, .25, noise(x / 14, z / 30) + .4 * noise(x / 4, z / 12)) * smooth(W + 50, W + 10, d)) * 255 * (1 - R) + .5 | 0; } }
-  // ---- camps, at their altitudes: tents pitched where they can be, not in rows, with a snow wall and the stores
-  const want = M.camps;
-  const at = (x, z) => out[clamp(Math.round(z / 2), 0, NZ - 1) * NX + clamp(Math.round(x / 2) + 512, 0, NX - 1)];
-  const camps = want.filter(([, m]) => m > foot - 90).map(([name, m], n) => ({ name, hut: /Hut/.test(name), z: clamp(whenAt(m), 260, 3900), side: n % 2 ? -1 : 1, tents: [], gear: [] }));
-  for (const c of camps) { const z2 = sections.find(s => s.kind === 'couloir' || s.kind === 'ridge' ? c.z > s.z0 - 90 && c.z < s.z1 + 90 : false); if (z2) c.z = clamp(z2.z1 + 110, 260, 3900); } // no one pitches in a gully or on a knife edge
-  camps.forEach((c, n) => { if (n && c.z < camps[n - 1].z + 170) c.z = Math.min(3900, camps[n - 1].z + 170); });
-  for (const [n, c] of camps.entries()) {
-    const many = c.hut ? 1 : /4|Base/.test(c.name) ? 7 : 5;
-    for (let i = 0; i < 40 && c.tents.length < many; i++) { const z = c.z + (hash(n, i + 20) - .5) * 46, x = lineX(z) + c.side * (wideAt(z) * .72 + 1.5 + hash(n, i) * 11); if (c.tents.some(t => Math.hypot(t.x - x, t.z - z) < 4.6)) continue; c.tents.push({ x, z, y: at(x, z), kind: c.hut ? 5 : hash(n, i + 30) * 5 | 0, r: hash(n, i + 40), yaw: (hash(n, i + 50) - .5) * 1.1 }); }
-    for (const [i, t] of c.tents.entries()) { if (c.hut) break; if (i % 2 === 0) c.gear.push({ x: t.x, z: t.z, kind: 'wall', yaw: Math.PI + (hash(n, i + 60) - .5) * .5, r: hash(n, i + 61) }); if (i % 3 === 1) c.gear.push({ x: t.x - c.side * 2.6, z: t.z + 1.4, kind: 'stores', yaw: hash(n, i + 62) * 6.28, r: .5 }); } }
-  for (const c of camps) for (const t of c.tents) { t.y = at(t.x, t.z); const R = c.hut ? 10 : 7; for (let j = Math.max(0, (t.z - R) / 2 | 0); j <= Math.min(NZ - 1, (t.z + R) / 2); j++) for (let i = Math.max(0, (t.x - R) / 2 + 512 | 0); i <= Math.min(NX - 1, (t.x + R) / 2 + 512); i++) { const k = j * NX + i, f = smooth(R - 2, R - 5, Math.hypot((i - 512) * 2 - t.x, j * 2 - t.z)); out[k] = lerp(out[k], t.y - .15, f); mask[k * 4 + 1] *= 1 - f; } }
-  // ---- blocks of glacier ice beside the way where seracs stand, and above the gullies
-  const blocks = []; for (const [n, q] of sections.entries()) if (q.kind === 'serac' || /Serac|Bottleneck/.test(q.name)) for (let i = 0; i < (q.kind === 'serac' ? 46 : 14); i++) { const z = lerp(q.z0 - 20, q.z1 + 20, hash(n, i + 300)), side = q.name === 'Serac' ? 1 : hash(n, i + 301) < .5 ? -1 : 1, s = 1.2 + 4.8 * hash(n, i + 302) ** 2, x = lineX(z) + side * (wideAt(z) + s * .8 + 1 + hash(n, i + 303) * (q.name === 'Serac' ? 6 : 20)); if (camps.some(c => c.tents.some(t => Math.hypot(t.x - x, t.z - z) < s + 4))) continue; blocks.push({ x, z, s, tall: (q.name === 'Serac' ? 2.1 : 1) * (.7 + hash(n, i + 304)), r: hash(n, i + 305) }); }
-  // ---- crevasses. Across the line each leaves a snow bridge on one side; off the line they run as they please
-  const cracks = [], crack = (x, z, tx, tz, v0, v1, hw, seed) => cracks.push({ x, z, tx, tz, v0, v1, hw, seed });
-  const tight = z => sections.some(s => ['ridge', 'step', 'cliff', 'couloir', 'face', 'yellow', 'band'].includes(s.kind) && z > s.z0 - 60 && z < s.z1 + 60);
-  const icy = m => M.ice.some(([hi, lo]) => m <= hi && m >= lo);
-  for (let n = 0, z = 380; z < 3700; n++, z += (icy(alt(z)) ? 95 : 260) + 80 * hash(n, 71)) { if (tight(z) || camps.some(c => Math.abs(z - c.z) < 75)) continue;
-    const dx = (lineX(z + 12) - lineX(z - 12)) / 24, l = Math.hypot(dx, 1), W = wideAt(z), s = hash(n, 72) < .5 ? 1 : -1, bridge = W * (.30 + .15 * hash(n, 73)), a = -s * (W + 9), b = s * (W - bridge);
-    crack(lineX(z), z, dx / l, 1 / l, Math.min(a, b), Math.max(a, b), 1.7 + .7 * hash(n, 74), n); }
-  // over the whole mountain, in families that lie across the slope: crowded on the glaciers, fewer elsewhere, none on the steep walls
-  for (let n = 0, groups = 0; n < 4000 && groups < 120; n++) { const x0 = hash(n, 81) * 1900 - 950, z0 = 160 + hash(n, 82) * 3750, m = h[clamp(Math.round(z0 / 2), 0, NZ - 1) * NX + clamp(Math.round(x0 / 2) + 512, 0, NX - 1)] + P.off;
-    if (!icy(m) && hash(n, 85) > .3) continue;
-    const gx = (at(x0 + 14, z0) - at(x0 - 14, z0)) / 28, gz_ = (at(x0, z0 + 14) - at(x0, z0 - 14)) / 28, g = Math.hypot(gx, gz_); if (g > .85) continue; const tx = gx / (g || 1), tz = gz_ / (g || 1), many = 2 + (hash(n, 86) * (icy(m) ? 5 : 2) | 0); let made = 0;
-    for (let i = 0; i < many; i++) { const u = (i - many / 2) * (13 + 8 * hash(n, 87)), side = (hash(n, i + 90) - .5) * 26, x = x0 + tx * u + tz * side, z = z0 + tz * u - tx * side, len = 9 + 34 * hash(n, i + 120);
-      if (z < 150 || Math.abs(x - lineX(z)) < wideAt(z) + len + 10 || camps.some(c => Math.abs(z - c.z) < 60 && Math.abs(x - lineX(z)) < 90)) continue; crack(x, z, tx, tz, -len, len, 1.6 + 2.2 * hash(n, i + 150) ** 2, 100 + n * 8 + i); made++; }
-    if (made) groups++; }
-  for (const c of cracks) { const R = Math.max(-c.v0, c.v1) + 8, steep = Math.abs(at(c.x + c.tx * 8, c.z + c.tz * 8) - at(c.x - c.tx * 8, c.z - c.tz * 8)) / 16, deep = 7 + steep * 2 * (c.hw + 1.4); /* on a steep face the far lip is already lower: dig below it */ for (let j = Math.max(0, (c.z - R) / 2 | 0); j <= Math.min(NZ - 1, (c.z + R) / 2); j++) for (let i = Math.max(0, (c.x - R) / 2 + 512 | 0); i <= Math.min(NX - 1, (c.x + R) / 2 + 512); i++) { const x = (i - 512) * 2, z = j * 2, k = j * NX + i, f = slot(c, x, z);
-      if (c.seed < 100) { const u = (x - c.x) * c.tx + (z - c.z) * c.tz, v = (x - c.x) * c.tz - (z - c.z) * c.tx, across = smooth(c.v0 - 1, c.v0 + 4, v) * smooth(c.v1 + 1, c.v1 - 4, v), e = c.hw + 1; // on the line: a lip that throws, and a far side that sits lower
-        out[k] += across * (.9 * smooth(-e - 9, -e - 1, u) * smooth(-e + 1, -e - 1, u) - .5 * smooth(c.hw - 1, e, u) * smooth(e + 18, e + 3, u)); }
-      const lip = slot({ ...c, hw: c.hw + 2.2 }, x, z); if (lip <= 0) continue; out[k] -= deep * f; mask[k * 4 + 3] = Math.max(mask[k * 4 + 3], Math.max(f, .55 * lip) * 255); mask[k * 4 + 1] *= 1 - f; mask[k * 4 + 2] *= 1 - f; } }
-  const rocks = []; for (let n = 0; n < 30000 && rocks.length < 700; n++) { const x = hash(n, 1) * 1980 - 990, z = 80 + hash(n, 2) * 3960, k = (z / 2 | 0) * NX + ((x / 2 | 0) + 512); if (line[k] > .01 || mask[k * 4 + 3] || camps.some(c => c.tents.some(t => Math.abs(t.x - x) < 8 && Math.abs(t.z - z) < 8)) || Math.abs(x - lineX(z)) < wideAt(z) + 8 || mask[k * 4 + 1] / 255 < hash(n, 3) + .25) continue; rocks.push({ x, z, t: hash(n, 4) * 3.999 | 0, s: .5 + 2.4 * hash(n, 5) ** 4, r: hash(n, 6) }); }
-  const marks = [...sections.map(q => ({ name: q.name, z: q.z0 })), ...camps.map(c => ({ name: c.name, z: c.z - 12 }))].sort((a, b) => a.z - b.z);
-  return { peak: P, camps, sections, marks, blocks, cracks, h: out, hf: far, mask, rocks, meta: { play: { nx: NX, nz: NZ }, far: { n: 768 }, routes: [route] } };
+export async function peakWorld(id, load, gz, unpack, rest = async () => {}) {
+  const [text, bin] = await Promise.all([load(`assets/peaks/${id}.json`), gz(`assets/peaks/${id}.bin`, load)]), P = JSON.parse(new TextDecoder().decode(text)), M = MOUNTAINS[id];
+  const W = P.w, H = P.h, nx = W / 8, nz = H / 8, n8 = nx * nz, NX = W / 2, NZ = H / 2, N = NX * NZ, X0 = -W / 2; let o = 0; const take = n => bin.subarray(o, o += n);
+  const plane = (w, h) => { const s = take(w * h), a = new Uint8Array(w * h); for (let j = 0, k = 0; j < h; j++) for (let i = 0, v = 0; i < w; i++, k++) a[k] = v = v + s[k] & 255; return a; };
+  const lo = unpack(take(n8 * 2), nx, nz, P.face.q, P.face.base), rock8 = plane(nx, nz), ice8 = plane(nx, nz), crev8 = plane(nx, nz), dir = take(n8 / 16), tint3 = take(3 * n8 / 64), seen = new Int16Array(bin.slice(o, o += P.cracks * 10).buffer), far = unpack(take(768 * 768 * 2), 768, 768, P.far.q, P.far.base), farRock = plane(768, 768);
+  const low = (a, x, z) => { const u = clamp((x - X0) / 8, 0, nx - 1.001), v = clamp(z / 8, 0, nz - 1.001), i = u | 0, j = v | 0, p = u - i, q = v - j, k = j * nx + i; return (a[k] * (1 - p) + a[k + 1] * p) * (1 - q) + (a[k + nx] * (1 - p) + a[k + nx + 1] * p) * q; };
+
+  // ---- the line. s is metres down it; it starts at 46, as the runs at home do
+  const n = P.p.length / 2, S0 = 46, px = new Float32Array(n), pz = new Float32Array(n), alt = new Float32Array(n), tx = new Float32Array(n), tz = new Float32Array(n); for (let i = 0; i < n; i++) { px[i] = P.p[i * 2] / 10; pz[i] = P.p[i * 2 + 1] / 10; alt[i] = low(lo, px[i], pz[i]) + P.off; }
+  for (let i = 0; i < n; i++) { const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1), x = px[b] - px[a], z = pz[b] - pz[a], l = Math.hypot(x, z) || 1; tx[i] = x / l; tz[i] = z / l; }
+  const whenAt = m => { let i = 0; while (i < n - 1 && alt[i] > m) i++; return i; }, sections = [];
+  for (const [name, hi, lo, kind] of M.way) { const i0 = whenAt(hi), i1 = Math.max(whenAt(lo), i0 + (kind === 'step' ? 3 : 6)); if (i0 < n - 8) sections.push({ name, kind, i0, i1: Math.min(i1, n - 1), s0: S0 + i0 * 10, s1: S0 + Math.min(i1, n - 1) * 10 }); }
+  const kinds = {}, on = (kind, i) => kinds[kind] ? kinds[kind][i] : 0; for (const q of sections) { const e = q.kind === 'step' || q.kind === 'band' || q.kind === 'yellow' ? 2 : 4, a = kinds[q.kind] ||= new Float32Array(n + 1); for (let i = 0; i <= n; i++) a[i] = Math.max(a[i], smooth(q.i0 - e, q.i0 + .5, i) * smooth(q.i1 + e, q.i1 - .5, i)); }
+  const wide = new Float32Array(n + 1), tip = new Float32Array(n + 1), cross = new Float32Array(n + 1); for (let i = 0; i <= n; i++) { const k = Math.min(i, n - 1); let w = clamp(15 * (1 + .30 * noise(i / 17, 3.3) + .16 * noise(i / 6, 9.1)), 9, 22), t = .22; for (const kind in kinds) { const v = kinds[kind][i]; w = lerp(w, HALF[kind] * (1 + .16 * noise(i / 7, 5.5)), v); t = lerp(t, TIP[kind], v); } wide[i] = w * (i < 4 ? 1 + .12 * (4 - i) : 1); const c = (low(lo, px[k] + tz[k] * 20, pz[k] - tx[k] * 20) - low(lo, px[k] - tz[k] * 20, pz[k] + tx[k] * 20)) / 40; tip[i] = c - clamp(c, -t, t); cross[i] = c; }
+  for (let q = 0; q < 2; q++) for (let i = 1; i < n; i++) tip[i] = (tip[i - 1] + 2 * tip[i] + tip[i + 1]) / 4;
+  const lively = new Float32Array(n + 1); for (let i = 0; i <= n; i++) { const a = Math.max(0, Math.min(i, n - 1) - 4), b = Math.min(n - 1, i + 4); lively[i] = .22 + .78 * smooth(.08, .36, (alt[a] - alt[b]) / Math.max(10, (b - a) * 10)); } // rolls would stop a skier where it is nearly flat
+  const route = { name: P.name, n, s0: S0, len: (n - 1) * 10, x: px, z: pz, tx, tz, w: wide, jumps: [] };
+
+  // ---- 8 m to 2 m, by a smooth cubic through the measured points
+  const h = new Float32Array(N), mask = new Uint8Array(N * 4), C4 = [0, .25, .5, .75].map(t => [-.5 * t + t * t - .5 * t * t * t, 1 - 2.5 * t * t + 1.5 * t * t * t, .5 * t + 2 * t * t - 1.5 * t * t * t, -.5 * t * t + .5 * t * t * t]);
+  { const half = new Float32Array(NX * nz); for (let j = 0; j < nz; j++) for (let i = 0, r = j * nx; i < NX; i++) { const k = i >> 2, c = C4[i & 3]; half[j * NX + i] = c[0] * lo[r + (k ? k - 1 : 0)] + c[1] * lo[r + k] + c[2] * lo[r + Math.min(k + 1, nx - 1)] + c[3] * lo[r + Math.min(k + 2, nx - 1)]; }
+    for (let j = 0; j < NZ; j++) { const k = j >> 2, c = C4[j & 3], a = (k ? k - 1 : 0) * NX, b = k * NX, d = Math.min(k + 1, nz - 1) * NX, e = Math.min(k + 2, nz - 1) * NX, r = j * NX; for (let i = 0; i < NX; i++) h[r + i] = c[0] * half[a + i] + c[1] * half[b + i] + c[2] * half[d + i] + c[3] * half[e + i]; } }
+  await rest();
+  // ---- which part of the line is nearest to a cell, and how far to its left the cell lies
+  const RC = 130, cd = new Float32Array(N).fill(1e4), ci = new Float32Array(N); for (let k = 0; k < n - 1; k++) { const ax = px[k], az = pz[k], bx = px[k + 1] - ax, bz = pz[k + 1] - az, L2 = bx * bx + bz * bz, i0 = Math.max(0, (Math.min(ax, ax + bx) - RC - X0) >> 1), i1 = Math.min(NX - 1, (Math.max(ax, ax + bx) + RC - X0) >> 1), j0 = Math.max(0, (Math.min(az, az + bz) - RC) >> 1), j1 = Math.min(NZ - 1, (Math.max(az, az + bz) + RC) >> 1);
+    for (let j = j0; j <= j1; j++) { const z = j * 2 - az; for (let i = i0, q = j * NX + i0; i <= i1; i++, q++) { const x = i * 2 + X0 - ax; let t = (x * bx + z * bz) / L2; if (t < -.6 && k || t > 1.6 && k < n - 2) continue; t = t < 0 ? 0 : t > 1 ? 1 : t; const ex = x - bx * t, ez = z - bz * t, d2 = ex * ex + ez * ez; if (d2 < cd[q] * cd[q]) { const d = Math.sqrt(d2); cd[q] = ex * bz - ez * bx < 0 ? -d : d; ci[q] = k + t; } } } }
+  await rest();
+
+  // ---- 30 m of measurement cannot hold crags, runnels and blocks of ice: the pictures say where they are, and there they are added
+  const T = tiles(), wayOf = new Uint8Array(N);
+  /** the block tile turned to lie along the crevasses of the place: four fixed turns, the two nearest blended */
+  const TURN = [0, 1, 2, 3].map(k => [Math.cos(k * Math.PI / 4), Math.sin(k * Math.PI / 4)]), dw = nx / 4, dh = nz / 4, turnAt = (k, i, j) => { const [c, s] = TURN[k], u = i * c + j * s, v = j * c - i * s, a = Math.floor(u), b = Math.floor(v), p = u - a, q = v - b, B = T.block, a0 = a & 255, a1 = a + 1 & 255, b0 = (b & 255) * 256, b1 = (b + 1 & 255) * 256; return (B[b0 + a0] * (1 - p) + B[b0 + a1] * p) * (1 - q) + (B[b1 + a0] * (1 - p) + B[b1 + a1] * p) * q; };
+  const dcos = new Float32Array(dw * dh), dsin = new Float32Array(dw * dh); for (let k = 0; k < dw * dh; k++) { const a = dir[k] / 255 * Math.PI * 2; dcos[k] = Math.cos(a); dsin[k] = Math.sin(a); }
+  for (let e = 0; e < 3; e++) for (const D of [dcos, dsin]) { const c = D.slice(); for (let j = 0; j < dh; j++) for (let i = 0; i < dw; i++) D[j * dw + i] = (c[j * dw + i] * 2 + c[j * dw + Math.max(0, i - 1)] + c[j * dw + Math.min(dw - 1, i + 1)] + c[Math.max(0, j - 1) * dw + i] + c[Math.min(dh - 1, j + 1) * dw + i]) / 6; }
+  const blocksAt = (i, j) => { const u = clamp(i / 16 - .5, 0, dw - 1.001), v = clamp(j / 16 - .5, 0, dh - 1.001), a = u | 0, b = v | 0, p = u - a, q = v - b, k = b * dw + a, f = D => (D[k] * (1 - p) + D[k + 1] * p) * (1 - q) + (D[k + dw] * (1 - p) + D[k + dw + 1] * p) * q; let t = (Math.atan2(f(dsin), f(dcos)) / 2 + Math.PI / 2) / (Math.PI / 4); t = ((t % 4) + 4) % 4; const t0 = t | 0, w = smooth(.3, .7, t - t0); return w <= 0 ? turnAt(t0 & 3, i, j) : w >= 1 ? turnAt(t0 + 1 & 3, i, j) : turnAt(t0 & 3, i, j) * (1 - w) + turnAt(t0 + 1 & 3, i, j) * w; };
+  // flutings and gullies: what falls down a steep face cuts it along the fall line. Noise is drawn out along the slope at 4 m a cell, wherever the slope leads
+  const fx = NX / 2, fz = NZ / 2, flute = new Float32Array(fx * fz); { const gxn = new Float32Array(n8), gzn = new Float32Array(n8), S = new Float32Array(65536), ok = new Uint8Array(n8); for (let k = 0; k < 65536; k++) S[k] = .62 * noise((k & 255) / 1.7 + .3, (k >> 8) / 1.7) + .55 * noise((k & 255) / 4.1, (k >> 8) / 4.1 + 90);
+    for (let j = 1; j < nz - 1; j++) for (let i = 1; i < nx - 1; i++) { const k = j * nx + i, x = lo[k + 1] - lo[k - 1], z = lo[k + nx] - lo[k - nx], l = Math.sqrt(x * x + z * z) + 1e-6; gxn[k] = x / l; gzn[k] = z / l; ok[k] = l > 7.5 ? 1 : 0; }
+    for (let j = 2; j < fz - 2; j++) for (let i = 2; i < fx - 2; i++) { if (!ok[(j >> 1) * nx + (i >> 1)]) continue; let v = S[(j & 255) << 8 | i & 255]; for (const e of [1.3, -1.3]) { let x = i, z = j; for (let q = 0; q < 10; q++) { const a = x | 0, b = z | 0, k = (b >> 1) * nx + (a >> 1); if (a < 2 || b < 2 || a > fx - 3 || b > fz - 3) break; x += gxn[k] * e; z += gzn[k] * e; v += S[((z + .5) & 255) << 8 | (x + .5) & 255] * (1 - q * .07); } } v *= .19; flute[j * fx + i] = v < 0 ? v * .75 : v * 1.35; } }
+  const fluteAt = (i, j) => { const a = Math.min(i >> 1, fx - 2), b = Math.min(j >> 1, fz - 2), p = (i & 1) / 2, q = (j & 1) / 2, k = b * fx + a; return (flute[k] * (1 - p) + flute[k + 1] * p) * (1 - q) + (flute[k + fx] * (1 - p) + flute[k + fx + 1] * p) * q; };
+  await rest();
+  for (let j = 0; j < NZ; j++) { const jl = Math.min(j >> 2, nz - 2), jf = (j & 3) / 4, r8 = jl * nx, mz = Math.min(j * 2, H - 2 - j * 2); for (let i = 0; i < NX; i++) { const q = j * NX + i, il = Math.min(i >> 2, nx - 2), f = (i & 3) / 4, k = r8 + il, w00 = (1 - f) * (1 - jf), w10 = f * (1 - jf), w01 = (1 - f) * jf, w11 = f * jf;
+      const rk = (rock8[k] * w00 + rock8[k + 1] * w10 + rock8[k + nx] * w01 + rock8[k + nx + 1] * w11) / 255, ic = (ice8[k] * w00 + ice8[k + 1] * w10 + ice8[k + nx] * w01 + ice8[k + nx + 1] * w11) / 255, cv = (crev8[k] * w00 + crev8[k + 1] * w10 + crev8[k + nx] * w01 + crev8[k + nx + 1] * w11) / 255;
+      const gx = (lo[k + 1] - lo[k]) / 8, gz_ = (lo[k + nx] - lo[k]) / 8, st = Math.sqrt(gx * gx + gz_ * gz_), a = T.soft[(j & 255) * 256 + (i & 255)], b = T.crag[((j + (i >> 3)) & 255) * 256 + ((i + (j >> 4)) & 255)];
+      const edge = Math.min(1, Math.min(i * 2, W - 2 - i * 2, mz) / 60), fall = smooth(.55, .95, cv + .16 * a) * smooth(.06, .24, st), c = fall > .01 ? blocksAt(i, j) : 0, crag = rk * smooth(.45, 1.1, st), off = cd[q] === 1e4 ? 1 : smooth(8, 40, Math.abs(cd[q]) - 10), offI = cd[q] === 1e4 ? 1 : smooth(0, 14, Math.abs(cd[q]) - 11 - 4 * a);
+      const fl = st > .5 ? fluteAt(i, j) * smooth(.55, 1.15, st) * (1 - fall) * (1 - .75 * ic) : 0;
+      h[q] += edge * off * (fl * (8 + 7 * rk) + crag * 9 * b + (1 - rk) * (.55 + .8 * Math.min(1, st)) * a) + edge * offI * fall * 9.5 * c;
+      const g = rk + (a * .30 + b * .26 + fl * 1.1) * smooth(0, .22, rk) * (1 - rk * .7); // the edge of rock is ragged, finer than a pixel of the picture
+      const m = q * 4; mask[m] = 255 * clamp(.42 + .3 * a + .5 * fall, 0, 1); mask[m + 1] = 255 * clamp(g, 0, 1); mask[m + 2] = 255 * clamp(ic * (1 - .5 * fall) + .8 * fall * smooth(.0, -.55, c), 0, 1); mask[m + 3] = 255; } }
+  await rest();
+
+  // ---- the way itself
+  const at = (x, z) => { const u = clamp((x - X0) / 2, 0, NX - 1.001), v = clamp(z / 2, 0, NZ - 1.001), i = u | 0, j = v | 0, p = u - i, q = v - j, k = j * NX + i; return (h[k] * (1 - p) + h[k + 1] * p) * (1 - q) + (h[k + NX] * (1 - p) + h[k + NX + 1] * p) * q; };
+  // inside a bend the places s metres down and d to the side run into one another: what is built beside the way fades out before that
+  const reach = [new Float32Array(n + 1), new Float32Array(n + 1)]; for (let i = 0; i < n; i++) { let l = RC, r = RC; for (let k = Math.max(0, i - 90); k < Math.min(n, i + 90); k++) { const x = px[k] - px[i], z = pz[k] - pz[i], c = x * tz[i] - z * tx[i], d2 = x * x + z * z; if (c > .5) l = Math.min(l, d2 / (2 * c)); else if (c < -.5) r = Math.min(r, -d2 / (2 * c)); } reach[0][i] = l; reach[1][i] = r; }
+  for (const R of reach) { for (let e = 0; e < 5; e++) { const c = R.slice(); for (let i = 0; i < n; i++) R[i] = Math.min(c[Math.max(0, i - 1)], c[i], c[Math.min(n - 1, i + 1)]); } for (let e = 0; e < 3; e++) { const c = R.slice(); for (let i = 0; i < n; i++) R[i] = (c[Math.max(0, i - 1)] + 2 * c[i] + c[Math.min(n - 1, i + 1)]) / 4; } R[n] = R[n - 1]; }
+  const pick = (a, t) => { const i = t | 0; return a[i] + (a[i + 1] - a[i]) * (t - i); }, steps = sections.filter(q => q.kind === 'step' || q.kind === 'cliff');
+  // thirty metres between two measurements leave humps and walls along a crest that nobody ever climbed: the line gives way there, by a few metres
+  const fix = new Float32Array(n + 1); { const y0 = new Float32Array(n), y = new Float32Array(n); for (let i = 0; i < n; i++) y0[i] = y[i] = at(px[i], pz[i]); for (let e = 0; e < 60; e++) { for (let i = 0; i < n - 1; i++) { const f = y[i] - y[i + 1], c = f > 13.8 ? f - 13.8 : f < .3 ? f - .3 : 0; y[i] -= c * .5; y[i + 1] += c * .5; } for (let i = 0; i < n; i++) y[i] = clamp(y[i], y0[i] - 15, y0[i] + 15); }
+    for (let i = 0; i < n; i++) fix[i] = y[i] - y0[i]; for (let e = 0; e < 2; e++) for (let i = 1; i < n - 1; i++) fix[i] = (fix[i - 1] + 2 * fix[i] + fix[i + 1]) / 4; fix[n] = fix[n - 1]; }
+  // which side is uphill where a wall of ice hangs over a traverse, and which side the wind builds the cornice on (it blows from the west)
+  const th = P.bearing * Math.PI / 180, wind = [-Math.cos(th), Math.sin(th)], hang = sections.filter(q => /Great Serac|Messner/.test(q.name)).map(q => { let c = 0; for (let i = q.i0; i <= q.i1; i++) c += cross[i]; return { ...q, side: Math.sign(c) || 1, tall: /Great/.test(q.name) ? 62 : 34 }; });
+  for (let q = 0; q < N; q++) { const D = cd[q]; if (D === 1e4) continue; const d = Math.abs(D), t = ci[q], i = q % NX, j = q / NX | 0, x = i * 2 + X0, z = j * 2, m = q * 4, sd = D > 0 ? 0 : 1, hold = pick(reach[sd], t), keep = smooth(hold * .92, hold * .5, d), n1 = noise(x / 25, z / 27), n2 = noise(x / 8 + 9, z / 9), tw = clamp(t + 1.7 * n1 + .5 * n2, 0, n - .001), w = pick(wide, t) * (1 + .30 * noise(t / 4.3, 40 + sd * 9)), way = smooth(w + 13 + 4 * n1, w - 1, d); if (d > hold * .95 && d > w + 13) continue; let y = h[q];
+    const K = k => kinds[k] ? pick(kinds[k], tw) : 0, ridge = Math.max(K('ridge'), K('step')), gully = K('couloir'), face = K('face'), band = Math.max(K('band'), K('yellow')), yellow = K('yellow'), broken = Math.max(K('serac'), K('icefall')), calm = Math.max(K('cwm'), K('shelf')), trav = K('traverse');
+    y -= pick(tip, t) * D * smooth(w + 42 + 12 * n1, w, d) * keep; y += pick(fix, t) * smooth(w + 66 + 14 * n1, w + 4, d) * Math.max(keep, way); // cut in across the slope, as feet and wind leave it
+    y += way * (1 - .45 * calm - .3 * face - .45 * ridge) * pick(lively, t) * (1.9 * noise(x / 34, z / 41) + 1.2 * noise(x / 13 + 7, z / 14) + .5 * noise(x / 6.5, z / 7.5 + 3)); // rolling, never planed
+    if (ridge > 0) { const y0 = y; const lee = (tz[t | 0] * wind[0] - tx[t | 0] * wind[1]) * D > 0; y -= ridge * (lee ? 21 * smooth(w + 3, w + 13, d) : 12 * smooth(w, w + 22, d)) * smooth(w + 88, w + 38, d); if (lee) y += ridge * 1.1 * smooth(w - 4, w + 1, d) * smooth(w + 5, w + 2, d) * (1 + .6 * noise(t / 1.7, 8)); y = lerp(y0, y, keep); } // a crest falls away on both sides; the wind hangs a cornice over one of them
+    const rise = 13 + 17 * smooth(-.5, .6, noise(t / 5.5, 70 + sd * 7)), wall = gully * keep * smooth(w - .5, w + 3 + rise * .38, d) * smooth(w + 88 + 18 * n1, w + 26, d); if (wall > 0) y += wall * (rise + 6 * n1 + 9.5 * T.crag[(j & 255) * 256 + (i & 255)] + 2.2 * n2);
+    if (face > 0) y += face * way * .5 * Math.abs(noise(D / 3.4 + .7 * noise(t / 2.2, 4), t / 5)); // runnels down the fall line
+        if (broken > 0) { const b = blocksAt(i, j); y += broken * (1.0 * way * b + keep * smooth(w - 1, w + 4.5, d) * smooth(120, 60, d) * (9 * b + 3.5)); }
+    for (const s of steps) { const v = (t - s.i0 - 1.4) * 10; if (v > -24 && v < 8) y += way * (s.kind === 'cliff' ? 4 : 2.6) * smooth(-22, -1, v) * smooth(4, -1, v); }
+    let ice = mask[m + 2] / 255, rock = mask[m + 1] / 255, rough = mask[m] / 255;
+    for (const g of hang) if (D * g.side > 0 && t > g.i0 - 14 && t < g.i1 + 8) { const e = smooth(g.i0 - 14, g.i0 - 3, t) * smooth(g.i1 + 8, g.i1, t) * keep, foot = w + 10 + 7 * n1 + 3 * n2, top = foot + 7 + 2 * noise(x / 13, z / 13 + 5), up = smooth(foot, top, d); y += e * g.tall * up * (.84 + .22 * noise(x / 41, z / 37 + 3)) * smooth(130, 74, d); const lit = e * smooth(foot - 3, foot + 1, d) * smooth(top + 34, top + 4, d); ice = Math.max(ice, lit); rock *= 1 - lit; rough = lerp(rough, .5, lit); } // the hanging glacier: a wall of ice above the traverse
+    h[q] = y; wayOf[q] = way * 255;
+    const side = gully * keep * smooth(w - 1, w + 5, d) * smooth(w + 60 + 20 * n1, w + 22, d) * smooth(-.62, -.22, T.crag[(j & 255) * 256 + (i & 255)] + .55 * noise(x / 31 + 3, z / 29));
+    rock = Math.max(rock * (1 - .9 * way), side); ice = Math.max(ice, face * keep * smooth(.05, .5, noise(x / 60 + 2, z / 60) + .5 * noise(x / 11, z / 17) + .3 * noise(x / 4, z / 5)) * smooth(w + 70, w + 10, d) * .8, broken * keep * smooth(w, w + 8, d) * .45);
+    rough = lerp(rough, .30 - .12 * calm + .22 * band + .25 * broken + .12 * ridge + .1 * trav + .16 * noise(x / 40, z / 40), way);
+    mask[m] = 255 * clamp(rough, 0, 1); mask[m + 1] = 255 * clamp(rock, 0, 1); mask[m + 2] = 255 * clamp(ice * (1 - rock), 0, 1); }
+  // bands of rock cross the whole face at their height, as strata do, not only the way: tilted slabs that step down, with tongues of snow lying over them
+  for (const g of sections) if (g.kind === 'band' || g.kind === 'yellow') { const c = Math.round((g.i0 + g.i1) / 2), hi = alt[g.i0], lw = Math.min(alt[g.i1], hi - 14), R = g.kind === 'yellow' ? 420 : 190, i0 = Math.max(0, (px[c] - R - X0) >> 1), i1 = Math.min(NX - 1, (px[c] + R - X0) >> 1), j0 = Math.max(0, (pz[c] - R) >> 1), j1 = Math.min(NZ - 1, (pz[c] + R) >> 1);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const q = j * NX + i, x = i * 2 + X0, z = j * 2, r = Math.hypot(x - px[c], z - pz[c]); if (r > R) continue; const n1 = noise(x / 31, z / 33), n2 = noise(x / 9, z / 10), a = low(lo, x, z) + P.off + 7 * n1 + 2.5 * n2, v = smooth(lw - 5, lw + 4, a) * smooth(hi + 5, hi - 4, a) * smooth(R, R * .55, r + 40 * n1); if (v < .01) continue;
+      const D = cd[q] === 1e4 ? 1e4 : Math.abs(cd[q]), w = D < 60 ? pick(wide, ci[q]) : 1, way = smooth(w + 8, w - 3, D), sr = a / 9 + 1.3 * n1 + .22 * n2 + .8 * noise(x / 70 + 8, z / 66), f = sr - Math.floor(sr), snow = smooth(.05, .5, noise(x / 19 + 5, z / 23) + .5 * noise(x / 7, z / 6) + .55 * way);
+      h[q] += v * (1 - .45 * way) * (3.0 * (f - smooth(.62, 1, f)) + 1.2 * n2); const m = q * 4; mask[m + 1] = 255 * Math.max(mask[m + 1] / 255, v * (1 - .92 * snow)); mask[m + 2] *= 1 - v; mask[m] = Math.max(mask[m], 255 * v * .55); } }
+  await rest();
+
+  // ---- camps: tents pitched on dug platforms, where the ground near their height is flattest, not in rows
+  const spot = (s, d = 0) => { const t = clamp((s - S0) / 10, 0, n - 1.001), i = t | 0, f = t - i; return { x: lerp(px[i], px[i + 1], f) + tz[i] * d, z: lerp(pz[i], pz[i + 1], f) - tx[i] * d, yaw: Math.atan2(tx[i], tz[i]) }; }, sAt = s => clamp((s - S0) / 10, 0, n), widthAt = s => pick(wide, Math.min(sAt(s), n - .001));
+  const bad = i => on('ridge', i) + on('couloir', i) + on('traverse', i) + on('icefall', i) + on('serac', i) + on('step', i) > .1, camps = [];
+  const tilt = (x, z, e) => Math.hypot(at(x + e, z) - at(x - e, z), at(x, z + e) - at(x, z - e)) / (2 * e);
+  for (const [name, m] of M.camps) { const near = camps.length ? camps[camps.length - 1].s + 150 : 0; let best = -1, bc = 1e9, side = 1; for (let i = 6; i < n - 12; i++) { const a = Math.abs(alt[i] - m); if (a > 240 || S0 + i * 10 < near || bad(i)) continue; for (const v of [1, -1]) { let c = a < 90 ? a / 260 : a / 110 - .47; for (const o of [9, 20]) { const p = spot(S0 + i * 10, v * (wide[i] * .8 + o)); c += tilt(p.x, p.z, 12); } if (c < bc) { bc = c; best = i; side = v; } } } if (best < 0) best = clamp(whenAt(m), 6, n - 12); camps.push({ name, hut: /Hut/.test(name), s: Math.max(near, S0 + best * 10), side, tents: [], gear: [] }); }
+  if (/Camp|Base/.test(M.end)) camps.push({ name: M.end, hut: false, end: true, s: S0 + route.len - 26, side: 1, tents: [], gear: [] });
+  for (const [k, c] of camps.entries()) { const many = c.end ? 16 : c.hut ? 1 : /4|2/.test(c.name) ? 7 : 5;
+    { // the shelf a camp stands on is part of the mountain, but smaller than the 30 m the elevation is measured at
+      const p = spot(c.s, c.end ? 0 : c.side * (widthAt(c.s) * .8 + 13)), sheer = c.end ? 0 : smooth(.55, .85, tilt(p.x, p.z, 20)), R = c.end ? 44 : 20 - 5 * sheer, F = c.end ? 40 : 26 + 6 * sheer; let my = 0; for (let a = 0; a < 16; a++) my += at(p.x + Math.sin(a * .3927) * R * .7, p.z + Math.cos(a * .3927) * R * .7) / 16; const gx = (at(p.x + R, p.z) - at(p.x - R, p.z)) / 2 / R, gz = (at(p.x, p.z + R) - at(p.x, p.z - R)) / 2 / R, g = Math.hypot(gx, gz) + 1e-6, to = Math.min(1, Math.max(c.end ? .10 : .2, g - (c.end ? .4 : .32 + .4 * sheer)) / g);
+      for (let j = Math.max(0, (p.z - R - F) / 2 | 0); j <= Math.min(NZ - 1, (p.z + R + F) / 2); j++) for (let i = Math.max(0, (p.x - R - F - X0) / 2 | 0); i <= Math.min(NX - 1, (p.x + R + F - X0) / 2); i++) { const dx = i * 2 + X0 - p.x, dz = j * 2 - p.z, f = smooth(R + F, R, Math.hypot(dx, dz)); if (f > 0) { const q = j * NX + i, y = my + (gx * dx + gz * dz) * to; h[q] = lerp(h[q], y + (h[q] - my - gx * dx - gz * dz) * .3, f * (c.hut ? .5 : .9)); } } }
+    const can = []; for (let i = 0; i < 90; i++) { const s = c.s + (hash(k, i + 20) - .5) * (c.end ? 74 : 44), p = spot(s, (c.end && i % 2 ? -1 : 1) * c.side * (widthAt(s) * .8 + 2 + hash(k, i + 200) * (c.end ? 30 : 15))); can.push({ x: p.x, z: p.z, yaw: p.yaw, i, c: tilt(p.x, p.z, 5) + .12 * hash(k, i + 300) }); } can.sort((a, b) => a.c - b.c);
+    for (const p of can) { if (c.tents.length >= many) break; const i = p.i; if (c.tents.some(t => Math.hypot(t.x - p.x, t.z - p.z) < (c.end && (c.tents.length < 3 || t.kind === 'mess') ? 9 : 5.2))) continue; c.tents.push({ x: p.x, z: p.z, kind: c.hut ? 'hut' : c.end && c.tents.length < 3 ? 'mess' : hash(k, i + 30) < .62 ? 'dome' : 'tunnel', col: (hash(k, i + 33) * 5 | 0), r: hash(k, i + 40), yaw: p.yaw + (hash(k, i + 50) - .5) * 1.1 }); }
+    for (const [i, t] of c.tents.entries()) { if (c.hut) break; if (t.kind === 'mess') { const a = t.yaw + 1.571; c.gear.push({ x: t.x + Math.sin(a) * 4.6, z: t.z + Math.cos(a) * 4.6, kind: 'drums', yaw: hash(k, i + 64) * 6.28, r: .5 }); continue; } if (i % 2 === 0) c.gear.push({ x: t.x, z: t.z, kind: 'wall', yaw: t.yaw + Math.PI + (hash(k, i + 60) - .5) * .5, r: hash(k, i + 61) }); if (i % 3 === 1) c.gear.push({ x: t.x + Math.sin(t.yaw + 1.6) * 2.6, z: t.z + Math.cos(t.yaw + 1.6) * 2.6, kind: 'stores', yaw: hash(k, i + 62) * 6.28, r: .5 }); } }
+  for (const c of camps) for (const t of c.tents) t.y = at(t.x, t.z);
+  for (const c of camps) for (const t of c.tents) { const y = t.y, R = c.hut ? 10 : t.kind === 'mess' ? 9 : 6.5; for (let j = Math.max(0, (t.z - R) / 2 | 0); j <= Math.min(NZ - 1, (t.z + R) / 2); j++) for (let i = Math.max(0, (t.x - R - X0) / 2 | 0); i <= Math.min(NX - 1, (t.x + R - X0) / 2); i++) { const q = j * NX + i, f = smooth(R - 1.5, R - 4.5, Math.hypot(i * 2 + X0 - t.x, j * 2 - t.z)); h[q] = lerp(h[q], y - .12, f); mask[q * 4 + 1] *= 1 - f; mask[q * 4] = lerp(mask[q * 4], 20, f); } }
+
+  // ---- crevasses. The large ones are where the pictures show them; between them, where the pictures show a field of them, smaller ones run the same way
+  const cracks = [], over = [], tents = camps.flatMap(c => c.tents), clearOf = (x, z, r) => !tents.some(t => (t.x - x) ** 2 + (t.z - z) ** 2 < r * r), cell = (x, z) => { const i = Math.round((x - X0) / 2), j = Math.round(z / 2); return i < 0 || j < 0 || i >= NX || j >= NZ ? -1 : j * NX + i; };
+  const firm = i => on('ridge', i) + on('step', i) + on('couloir', i) + on('traverse', i) + on('yellow', i) + on('band', i) + on('cliff', i) > .05, steep = (x, z) => Math.hypot(at(x + 8, z) - at(x - 8, z), at(x, z + 8) - at(x, z - 8)) / 16;
+  let last = -1e9; const crossed = [];
+  /** ax, az: along it. half: half its length. It never swallows the whole way: a bridge of snow is left */
+  const crack = (x, z, ax, az, half, hw, seed) => {
+    let c = null; for (let v = -half; v <= half; v += 2) { const q = cell(x + ax * v, z + az * v); if (q < 0 || cd[q] === 1e4) continue; const d = Math.abs(cd[q]); if (d < pick(wide, ci[q]) + 3 && (!c || d < c.d)) c = { d, t: ci[q], D: cd[q], v }; }
+    let bridge = null; if (c) { const i = c.t | 0, across = Math.abs(ax * tz[i] - az * tx[i]), s = S0 + c.t * 10; if (across < .55 || firm(i) || s < 260 || s > S0 + route.len - 190) return false; const gapTo = on('icefall', i) > .5 ? 34 : on('cwm', i) + on('serac', i) > .5 ? 62 : 120; if (crossed.some(k => Math.abs(k - s) < gapTo)) return false; crossed.push(s); hw = clamp(hw, 1.3, 2.7);
+      const w = pick(wide, c.t), side = hash(seed, 72) < .5 ? 1 : -1, r = Math.max(2.6, w * .27); bridge = { v: c.v + (side * w * .42 - c.D) / (ax * tz[i] - az * tx[i]), r }; over.push({ s, x: x + ax * c.v, z: z + az * c.v, ax, az, hw, half, v: c.v, side, w, bridge, i }); }
+    { const q = cell(x, z), t = q < 0 || cd[q] === 1e4 ? -1 : ci[q] | 0; if (q < 0 || mask[q * 4 + 1] > 90 || t >= 0 && (firm(t) || firm(Math.max(0, t - 5))) && Math.abs(cd[q]) < 110 || steep(x, z) > 1.1) return c && (over.pop(), crossed.pop()), false; }
+    if (!clearOf(x, z, half + 12)) return !!c && (over.pop(), crossed.pop(), false);
+    cracks.push({ x, z, ax, az, half, hw, seed, bridge }); return true; };
+  for (let k = 0; k < P.cracks; k++) { const a = seen[k * 5 + 2] / 255 * Math.PI, L = seen[k * 5 + 3], s = seen[k * 5 + 4] / 255; crack(seen[k * 5], seen[k * 5 + 1], Math.cos(a), Math.sin(a), L * .9 + 2, (1.1 + 2.5 * s) * (.8 + .4 * hash(k, 5)), 10 + k); }
+  const across = (x, z) => dir[clamp(z / 32 | 0, 0, nz / 4 - 1) * (nx / 4) + clamp((x - X0) / 32 | 0, 0, nx / 4 - 1)] / 255 * Math.PI, big = cracks.length;
+  for (let i = 4, k = 0; i < n - 4; i += 1) for (let e = 0; e < 3; e++, k++) { const d = (hash(k, 81) - .5) * 2 * (e ? 125 : 40), p = spot(S0 + i * 10 + hash(k, 82) * 10, d), dens = low(crev8, p.x, p.z) / 255; if (hash(k, 83) > smooth(.12, .85, dens) * .8 || steep(p.x, p.z) > .8 || low(rock8, p.x, p.z) > 90) continue; const a = across(p.x, p.z) + Math.PI / 2 + (hash(k, 84) - .5) * .35, L = 8 + 26 * hash(k, 85); let near = false; for (let q = 0; q < cracks.length && !near; q++) { const c = cracks[q], dx = p.x - c.x, dz = p.z - c.z; if (Math.abs(dx * c.az - dz * c.ax) < 11 && Math.abs(dx * c.ax + dz * c.az) < c.half + L) near = true; } if (!near) crack(p.x, p.z, Math.cos(a), Math.sin(a), L, 1.1 + 1.5 * hash(k, 86) ** 2, 5000 + k); }
+  // the glaciers beside the photographed ones are never whole either: now and then one lies across the way
+  for (let i = 40; i < n - 24; i += 9 + (hash(i, 91) * 12 | 0)) { if (firm(i) || steep(px[i], pz[i]) > .75 || on('shelf', i) > .5) continue; const a = hash(i, 92) * .5 - .25; crack(px[i], pz[i], tz[i] * Math.cos(a) + tx[i] * Math.sin(a), -tx[i] * Math.cos(a) + tz[i] * Math.sin(a), 13 + 18 * hash(i, 93), 1.3 + hash(i, 94), 9000 + i); }
+  void last; void big;
+  for (const c of cracks) { const R = c.half + 7, i0 = Math.max(0, (c.x - Math.abs(c.ax) * c.half - 9 - X0) >> 1), i1 = Math.min(NX - 1, (c.x + Math.abs(c.ax) * c.half + 9 - X0) >> 1), j0 = Math.max(0, (c.z - Math.abs(c.az) * c.half - 9) >> 1), j1 = Math.min(NZ - 1, (c.z + Math.abs(c.az) * c.half + 9) >> 1), dn = at(c.x - c.az * 6, c.z + c.ax * 6) < at(c.x + c.az * 6, c.z - c.ax * 6) ? 1 : -1; void R;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const x = i * 2 + X0 - c.x, z = j * 2 - c.z, v = x * c.ax + z * c.az, av = Math.abs(v), bend = 1.5 * noise(v / 11, c.seed * 3.7) + .5 * noise(v / 3.5, c.seed * 1.3), u = (z * c.ax - x * c.az) * dn - bend, k = 1 - (av / c.half) ** 2, hw = k > 0 ? c.hw * Math.pow(k, .4) * (1 + .3 * noise(v / 6, c.seed)) : 0; let d = k > 0 ? Math.abs(u) - hw : Math.hypot(u, av - c.half); if (d > 6.3) continue; const q = j * NX + i, m = q * 4 + 3;
+      if (c.bridge) { const b = Math.abs(v - c.bridge.v), solid = c.bridge.r - b; if (solid > d) d = solid; h[q] -= .55 * smooth(c.bridge.r + 1.5, c.bridge.r - 1.5, b) * smooth(hw + 1.4, hw - .6, Math.abs(u)); // the bridge sags
+        h[q] += (1 - smooth(c.bridge.r + .5, c.bridge.r - 1.5, b)) * smooth(c.half, c.half - 5, av) * (.75 * smooth(-hw - 10, -hw - 1.5, u) * smooth(-hw + .5, -hw - 1.5, u) - .5 * smooth(hw - 1, hw + .5, u) * smooth(hw + 16, hw + 3, u)); } // a lip that throws, and a far side that sits lower
+      else if (k > 0) h[q] -= .45 * smooth(hw - .6, hw + .4, u) * smooth(hw + 9, hw + 2, u);
+      const a = clamp(128 + d * GAP, 0, 255); if (a < mask[m]) mask[m] = a; if (d < .4) mask[m - 2] *= .3; } }
+  // where two of them meet over a bridge there would be none left: the bridges win
+  for (const o of over) { const b = o.bridge, x = o.x, z = o.z, c = cracks.find(q => q.bridge === b); for (let v = -b.r * .8; v <= b.r * .8; v += 1) for (let u = -c.hw - 2; u <= c.hw + 2; u += 1) { const q = cell(c.x + c.ax * (b.v + v) - c.az * u, c.z + c.az * (b.v + v) + c.ax * u); if (q >= 0) mask[q * 4 + 3] = Math.max(mask[q * 4 + 3], 128 + 14 * (1 + b.r * .8 - Math.abs(v))); } void x; void z; }
+
+  // ---- blocks of old ice where seracs stand; boulders in the rock beside the way
+  const blocks = [], push = (s, d, size, tall, k) => { const p = spot(s, d), q = cell(p.x, p.z); if (q < 0 || mask[q * 4 + 3] < 165 || Math.abs(cd[q]) < pick(wide, ci[q]) + size * .75 + 1 || !clearOf(p.x, p.z, size + 5) || mask[q * 4 + 1] > 70 || Math.hypot(at(p.x + 3, p.z) - at(p.x - 3, p.z), at(p.x, p.z + 3) - at(p.x, p.z - 3)) / 6 > .95) return; blocks.push({ x: p.x, z: p.z, s: size, tall, r: hash(k, 305), kind: hash(k, 306) * 4 | 0 }); };
+  for (const [a, q] of sections.entries()) { const m = q.kind === 'icefall' ? (q.s1 - q.s0) / 1.7 : q.kind === 'serac' ? (q.s1 - q.s0) / 4 : 0; for (let i = 0; i < Math.min(m, 900); i++) { const k = a * 1000 + i, s = lerp(q.s0 - 20, q.s1 + 20, hash(k, 300)), size = 1.0 + 7.5 * hash(k, 302) ** 2.6; push(s, (hash(k, 301) < .5 ? -1 : 1) * (widthAt(s) + size * .75 + .5 + 40 * hash(k, 303) ** 1.7), size, .8 + 1.0 * hash(k, 304), k); } }
+  for (const g of hang) for (let i = 0; i < 46; i++) { const k = 90000 + i + (g.i0 << 4), s = lerp(g.s0, g.s1 + 60, hash(k, 300)), size = .7 + 3.4 * hash(k, 302) ** 2.6; push(s, g.side * (hash(k, 307) < .7 ? 1 : -1) * (widthAt(s) + 2 + 9 * hash(k, 303)), size, .8 + .4 * hash(k, 304), k); } // what has fallen off it
+  const rocks = []; for (let k = 0; k < 40000 && rocks.length < 900; k++) { const s = S0 + hash(k, 1) * route.len, p = spot(s, (hash(k, 2) - .5) * 250), q = cell(p.x, p.z); if (q < 0 || mask[q * 4 + 3] < 180 || mask[q * 4 + 1] / 255 < hash(k, 3) * .8 + .3 || Math.abs(cd[q]) < pick(wide, ci[q]) + 4 || !clearOf(p.x, p.z, 9)) continue; rocks.push({ x: p.x, z: p.z, t: hash(k, 4) * 3.999 | 0, s: .4 + 2.6 * hash(k, 5) ** 4, r: hash(k, 6) }); }
+
+  // the colour of the rock, from the pictures; the yellow limestone keeps its own
+  const tw = nx / 8, thh = nz / 8, tint = new Uint8Array(tw * thh * 4), gold = sections.filter(q => q.kind === 'yellow'); for (let k = 0; k < tw * thh; k++) { const w = tint3[k + 2 * tw * thh] / 255, r = lerp(P.tone[0] / P.tone[1], tint3[k] / 127.5, w), b = lerp(P.tone[2] / P.tone[1], tint3[k + tw * thh] / 127.5, w), x = (k % tw + .5) * 64 + X0, z = ((k / tw | 0) + .5) * 64; let y = 0; for (const g of gold) { const m = low(lo, x, z) + P.off, hi = alt[g.i0], lw = alt[g.i1], d = Math.min(...[g.i0, g.i0 + g.i1 >> 1, g.i1].map(i => Math.hypot(px[i] - x, pz[i] - z))); y = Math.max(y, smooth(520, 260, d) * smooth(lw - 60, lw, m) * smooth(hi + 60, hi, m)); } tint[k * 4] = clamp(r, .5, 1.9) * 127.5; tint[k * 4 + 1] = clamp(b, .4, 1.6) * 127.5; tint[k * 4 + 2] = y * 255; tint[k * 4 + 3] = 255; }
+  const marks = [...sections.map(q => ({ name: q.name, s: q.s0 })), ...camps.filter(c => !c.end).map(c => ({ name: c.name, s: c.s - 16 }))].sort((a, b) => a.s - b.s); over.sort((a, b) => a.s - b.s);
+  // where the sun stands: the real compass, and of the places it reaches through a day in the climbing season the one that lights the way from the side
+  const suns = {}, R0 = Math.PI / 180, farAt = (x, z) => { const u = clamp(x / 64 + 384, 0, 766.9), v = clamp((z - H / 2) / 64 + 384, 0, 766.9), i = u | 0, j = v | 0, p = u - i, q = v - j, k = j * 768 + i; return (far[k] * (1 - p) + far[k + 1] * p) * (1 - q) + (far[k + 768] * (1 - p) + far[k + 769] * p) * q; }, dots = []; for (let i = 2; i < n - 4; i += 5) for (const d of [-.6, .6]) { const p = spot(S0 + i * 10, d * wide[i]), e = 12, gx = (at(p.x + e, p.z) - at(p.x - e, p.z)) / (2 * e), gz2 = (at(p.x, p.z + e) - at(p.x, p.z - e)) / (2 * e), l = 1 / Math.hypot(gx, 1, gz2); dots.push([i < 90 ? 3 : 1, p.x, at(p.x, p.z) + 2, p.z, -gx * l, l, -gz2 * l, tx[i], tz[i]]); }
+  for (const [k, el, a0, a1] of [['dawn', 17, 72, 128], ['noon', 29, 105, 255], ['golden', 19, 232, 288], ['storm', 30, 150, 210]]) { let best = -1, A = a0; for (let a = a0; a <= a1; a += 8) { const az = (a - P.bearing) * R0, dx = -Math.sin(az) * Math.cos(el * R0), dy = Math.sin(el * R0), dz = Math.cos(az) * Math.cos(el * R0); let c = 0; for (const [k, x, y, z, nx_, ny, nz_, ux, uz] of dots) { const l = nx_ * dx + ny * dy + nz_ * dz; if (l < .02) continue; let lit = 1; for (let t = 8; t < 9000 && lit; t *= 1.28) { const X = x + dx * t, Y = y + dy * t, Z = z + dz * t; if (Y > 4200) break; if ((Math.abs(X) < W / 2 - 2 && Z > 0 && Z < H - 2 ? at(X, Z) : farAt(X, Z)) > Y) lit = 0; } if (lit) c += k * smooth(0, .3, l) * (1 - .4 * smooth(.7, 1, l)) * (.7 + .3 * Math.abs(dx * uz - dz * ux)); } if (c > best) { best = c; A = a; } } suns[k] = { el, az: ((A - P.bearing + 540) % 360) - 180, lit: best / dots.reduce((s, q) => s + q[0], 0) }; }
+  const sunny = ['golden', 'noon', 'dawn'].reduce((a, k) => suns[k].lit > suns[a].lit + (a === 'golden' ? .06 : .02) ? k : a, 'golden');
+  return { suns, sunny, peak: { ...P, end: M.end, p: null }, camps, sections, marks, blocks, cracks, over, h, hf: far, farRock, mask, rocks, tint: { w: tw, h: thh, data: tint }, wind, meta: { play: { nx: NX, nz: NZ }, far: { n: 768 }, routes: [route] } };
 }
 
 /** air density, kg/m³, in the standard atmosphere, scaled so that the home mountain keeps its .96 at 2800 m */

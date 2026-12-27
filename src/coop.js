@@ -27,7 +27,7 @@ class Friend {
   puff(n, w, k) { const p = this.s.c.clone(); p.y = this.co.g.world.height(p.x, p.z); this.co.g.fx.burst(p, this.s.v, n, w, k); }
   near(d) { return this.vis && this.s.c.distanceTo(this.co.g.cam.position) < d; }
   dress() { const c = SUITS[this.co.colour(this.p.id)]; this.css = c[2]; this.el.style.setProperty('--c', c[2]); this.dot.style.background = c[2]; this.rig?.suit(c[1]); }
-  park() { const [x, z] = this.co.slot(this.p.id); this.s.reset(x, z, 0); this.off.set(0, 0, 0); if (this.rig) { this.rig.rag = this.rig.fr = null; this.rig.sp = {}; this.rig.fxs = {}; } this.parked = `${x},${z}`; }
+  park() { const [x, z, yaw = 0] = this.co.slot(this.p.id); this.s.reset(x, z, yaw); this.off.set(0, 0, 0); if (this.rig) { this.rig.rag = this.rig.fr = null; this.rig.sp = {}; this.rig.fxs = {}; } this.parked = `${x},${z}`; }
   /** a message about where he is arrived: take it over and catch up with the time it was under way */
   take(b) {
     const d = new DataView(b); if (b.byteLength !== 8 + N * 4 || d.getUint8(0) !== 1) return; const t = d.getUint32(4, true); if (this.last !== undefined && ((t - this.last) | 0) <= 0 && ((t - this.last) | 0) > -3000) return; this.last = t; const f = new Float32Array(b, 8); for (let k = 0; k < N; k++) if (!Number.isFinite(f[k])) return;
@@ -74,7 +74,7 @@ export class Coop {
   get isHost() { return !this.on || !!this.host?.me; }
   /** two people in the same jacket would be hard to tell apart: whoever came later gets another one */
   colour(id) { const used = new Set(); for (const p of this.who()) { let c = p.col & 7; while (used.has(c)) c = (c + 1) & 7; used.add(c); if (p.id === id) return c; } return this.g.store.me.col & 7; }
-  slot(id) { const L = this.run?.ids?.includes(id) ? this.run.ids : this.who().map(p => p.id), k = Math.max(0, L.indexOf(id)); if (L.length < 2) return [0, 46.2]; return [(k - (L.length - 1) / 2) * 1.55, 50.2]; }
+  slot(id) { const L = this.run?.ids?.includes(id) ? this.run.ids : this.who().map(p => p.id), k = Math.max(0, L.indexOf(id)); const w = this.g.world, x = (k - (L.length - 1) / 2) * 1.55; if (w.peak) return w.start(L.length < 2 ? 0 : x, L.length < 2 ? 46.2 : 50.2); return L.length < 2 ? [0, 46.2] : [x, 50.2]; }
   // ---- coming and going
   create() { this.enter(newCode()); }
   enter(code) { this.run = null; this.slept = 0; this.net.join(code, { ...this.g.store.me }); try { history.replaceState(null, '', `?room=${code}`); } catch { /* sandboxed */ } }
@@ -115,7 +115,7 @@ export class Coop {
     if (g.state === 'run') this.close(dt); this.tags(dt); if ((this.uiT = (this.uiT || 0) - dt) <= 0) { this.uiT = .5; g.ui.crew?.(); }
   }
   /** where I am, right now */
-  say() { if (this.on && this.F.size) { const g = this.g; this.lst = this.st(); this.net.tell(pack(g.sk, g.inp || g.zero, this.net.now(), this.lst, g.points || 0, g.gi || 0, clamp((g.sk.c.z - 46) / (g.props.finZ - 46), 0, 1))); } }
+  say() { if (this.on && this.F.size) { const g = this.g; this.lst = this.st(); this.net.tell(pack(g.sk, g.inp || g.zero, this.net.now(), this.lst, g.points || 0, g.gi || 0, clamp((g.prog().s - 46) / (g.props.finZ - 46), 0, 1))); } }
   /** what bodies next to each other do: they bump, and the one behind sits in still air */
   close(dt) {
     const g = this.g, s = g.sk; if (s.mode === 'crash') return this.draft(1, dt); let best = 1, mate = false;
@@ -137,7 +137,7 @@ export class Coop {
   gate(i, ok) { if (!this.on || !ok) return; this.took.add(i); this.net.send({ k: 'gate', i, n: this.run?.n }); }
   saved(i) { return this.friends.find(f => f.took.has(i)); }
   /** puts me next to a friend, a few metres behind, where there is room */
-  beside(f) { const g = this.g, w = g.world, q = f.s, sp = Math.max(1, Math.hypot(q.v.x, q.v.z)), ux = sp > 1.5 ? q.v.x / sp : 0, uz = sp > 1.5 ? q.v.z / sp : 1, r = w.routes[g.sel.route]; let best = null; for (const [b, l] of [[5, 2.2], [5, -2.2], [9, 0], [12, 3], [12, -3], [18, 0], [26, 0]]) { const x = q.c.x - ux * b + uz * l, z = q.c.z - uz * b - ux * l; let free = z > 50 && z < g.props.finZ - 20 && w.bare(x, z) < .3; g.forest.query(x, z, 7, 'T', t => { if (Math.hypot(t.x - x, t.z - z) < t.cr + 2) free = false; }); for (const o of w.solids) if (Math.hypot(o.x - x, o.z - z) < 4) free = false; if (g.obst.free && !g.obst.open(x, z, clamp(Math.atan2(ux, uz), -.9, .9))) free = false; if (free) { best = [x, z, clamp(Math.atan2(ux, uz), -.9, .9), clamp(q.speed * .9, 2.5, 16)]; break; } } if (!best) { const z = clamp(q.c.z - 10, 50, g.props.finZ - 60); best = [w.routeX(r, z), z, 0, 4]; } g.rec.ev.push({ k: g.rec.n, p: best }); g.put(best); g.safe = g.safe2 = null; g.flash(); }
+  beside(f) { const g = this.g, w = g.world, q = f.s, sp = Math.max(1, Math.hypot(q.v.x, q.v.z)), ux = sp > 1.5 ? q.v.x / sp : 0, uz = sp > 1.5 ? q.v.z / sp : 1, r = w.routes[g.sel.route]; let best = null; for (const [b, l] of [[5, 2.2], [5, -2.2], [9, 0], [12, 3], [12, -3], [18, 0], [26, 0]]) { const x = q.c.x - ux * b + uz * l, z = q.c.z - uz * b - ux * l; const o = w.along(r, x, z, {}); let free = o.s > 50 && o.s < g.props.finZ - 20 && w.bare(x, z) < .3 && (!w.peak || Math.abs(o.d) < o.w + 6 && w.gap(x, z) > 2); g.forest.query(x, z, 7, 'T', t => { if (Math.hypot(t.x - x, t.z - z) < t.cr + 2) free = false; }); for (const o of w.solids) if (Math.hypot(o.x - x, o.z - z) < 4) free = false; const yaw = w.peak ? Math.atan2(ux, uz) : clamp(Math.atan2(ux, uz), -.9, .9); if (g.obst.free && !g.obst.open(x, z, yaw)) free = false; if (free) { best = [x, z, yaw, clamp(q.speed * .9, 2.5, 16)]; break; } } if (!best) { const z = clamp(w.along(r, q.c.x, q.c.z, {}).s - 10, 50, g.props.finZ - 60), p = w.spot(r, z); best = w.peak ? [p.x, p.z, p.yaw, 4] : [w.routeX(r, z), z, 0, 4]; } g.rec.ev.push({ k: g.rec.n, p: best }); g.put(best); g.safe = g.safe2 = null; g.flash(); }
   // ---- the end
   finish(r) { this.mine = { t: r.t, pts: r.pts, top: r.top, falls: r.falls, best: r.best }; this.net.send({ k: 'fin', n: this.run?.n, r: { ...this.mine, took: [...this.took] } }); this.settle(); }
   /** the team's result, once everybody who rode is down */

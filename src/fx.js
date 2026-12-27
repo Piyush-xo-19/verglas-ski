@@ -1,9 +1,9 @@
 // Snow in motion: edge spray, powder clouds, landings, falling snow.
 import * as THREE from 'three';
-import { U, AIR, clamp, lerp, smooth } from './shared.js';
+import { U, AIR, PLAY, clamp, lerp, smooth } from './shared.js';
 // colour blends as usual; alpha keeps how much of the scene still shows through, which the anti-aliasing reads
 const MIX = { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor };
-const R = Math.random, LIT = `uniform sampler2D uShade; float sunAt(vec3 w) { vec2 u = (w.xz + vec2(1024., 0.)) / vec2(2048., 4096.); return texture2D(uShade, u).z; }`;
+const R = Math.random, LIT = `uniform sampler2D uShade; float sunAt(vec3 w) { vec2 u = (w.xz + vec2(${PLAY.w / 2}., 0.)) / vec2(${PLAY.w}., ${PLAY.h}.); return texture2D(uShade, u).z; }`;
 export class Fx {
   constructor(scene, world, n = 4800) {
     this.w = world; this.n = n; this.i = 0; this.much = 1; /* less snow in the air on weak graphics cards */ this.p = new Float32Array(n * 3); this.v = new Float32Array(n * 3); this.a = new Float32Array(n * 4); this.L = new Float32Array(n * 2); this.k = new Uint8Array(n); this.alive = 0;

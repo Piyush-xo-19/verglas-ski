@@ -17,14 +17,14 @@ export class Skier {
   emit(k, e) { this.on[k]?.(e); }
   reset(x, z, yaw, speed = 0) {
     this.w.normal(x, z, this.n); this.c.set(x, this.w.height(x, z), z).addScaledVector(this.n, .86); this.yaw = yaw; this.v.set(Math.sin(yaw), 0, Math.cos(yaw)); this.v.addScaledVector(this.n, -this.v.dot(this.n)).normalize().multiplyScalar(speed);
-    Object.assign(this, { mode: 'ground', crashed: 0, yawRate: 0, phi: 0, phiV: 0, beta: 0, N: MASS * G, side: 0, leg: .86, legT: .86, load: 0, pop: 0, tuck: 0, brake: 0, wedge: 0, sw: 0, swT: 0, air: 0, bal: 1, gf: 1, edge: 0, skid: 0, crashT: 0, still: 0, airTime: 0, spin: 0, flip: 0, grab: 0, grabT: 0, absorb: 0, wind0: 0, wind1: 0, impact: 0, speed, d: .86, plant: 0, dist: 0, top: 0, slopeDeg: 0, turnSide: 1, rough: 0, brush: 0, pushPh: 0, pushing: 0, hock: 0, tk: 0, popK: 0, popSteer: 0, popPitch: 0, nm: 0, powder: 0, ice: 0, grabName: null, plantSide: 1, tti: 9, agl: 0, off: 0, invuln: 1 }); this.L.set(0, 0, 0); this.basis();
+    Object.assign(this, { mode: 'ground', crashed: 0, yawRate: 0, phi: 0, phiV: 0, beta: 0, N: MASS * G, side: 0, leg: .86, legT: .86, load: 0, pop: 0, tuck: 0, brake: 0, wedge: 0, sw: 0, swT: 0, air: 0, bal: 1, gf: 1, edge: 0, skid: 0, crashT: 0, still: 0, airTime: 0, spin: 0, flip: 0, grab: 0, grabT: 0, absorb: 0, wind0: 0, wind1: 0, impact: 0, speed, d: .86, plant: 0, dist: 0, top: 0, slopeDeg: 0, turnSide: 1, rough: 0, brush: 0, pushPh: 0, pushing: 0, hock: 0, tk: 0, popK: 0, popSteer: 0, popPitch: 0, nm: 0, over: 0, lost: false, powder: 0, ice: 0, grabName: null, plantSide: 1, tti: 9, agl: 0, off: 0, invuln: 1 }); this.L.set(0, 0, 0); this.basis();
   }
   basis() { const n = this.n; this.fw.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)); this.fw.addScaledVector(n, -this.fw.dot(n)).normalize(); this.lf.crossVectors(n, this.fw); }
   /** i: { steer -1..1 right+, pitch -1..1 (forward+), tuck, brake, jump, grab, push } */
   step(i, dt = STEP) {
     if (this.mode === 'crash') { this.crashT += dt; return; }
     this.invuln = Math.max(0, this.invuln - dt); this.tuck = damp(this.tuck, i.tuck * (this.mode === 'air' ? 1 : 1 - .3 * smooth(.6, 1, Math.abs(i.steer))), 8, dt); this.open = damp(this.open || 0, smooth(.35, .85, Math.abs(i.steer)), 8, dt);   /* the tuck holds as long as it is asked for; the hips give a little in a hard turn, so that the skis still come round */ this.brake = damp(this.brake, i.brake, 9, dt); this.bal = Math.min(1, this.bal + dt * .34); this.brush = damp(this.brush, 0, 5, dt);
-    if (this.w.solid) this.w.solid.yr = this.c.y - .30; this.mode === 'air' ? this.stepAir(i, dt) : this.stepGround(i, dt); this.collide(dt);
+    if (this.w.solid) this.w.solid.yr = this.c.y - .30; this.w.gulf = !!this.w.cracks; /* only for the skis is there nothing under a crevasse */ this.mode === 'air' ? this.stepAir(i, dt) : this.stepGround(i, dt); this.w.gulf = false; if (this.mode !== 'crash') this.collide(dt);
     this.speed = this.v.length(); this.top = Math.max(this.top, this.speed); this.dist += this.speed * dt; this.impact = damp(this.impact, 0, 6, dt); this.plant = Math.max(0, this.plant - dt);
     if (!Number.isFinite(this.c.x + this.v.x)) this.reset(0, 40, 0);
   }
@@ -57,7 +57,7 @@ export class Skier {
     const path = s > 1.5 ? clamp(-(gN * Math.tan(this.phi)) / Math.max(s, 3), -2.6, 2.6) : 0; let wT = s > 1.5 ? path * (1 - hock) + clamp((bT - bet) * lerp(11, 8, hock), -4.2, 4.2) : -steer * 1.7; if (s < 5) wT = lerp(-steer * 1.7, wT, smooth(1.2, 5, s));
     if (N < 40) wT = this.yawRate; const aMax = lerp(34, 22, smooth(5, 25, s)); this.yawRate += clamp(wT - this.yawRate, -aMax * dt, aMax * dt); this.yaw = wrap(this.yaw + this.yawRate * dt);
     // side force from edges; past ~20 deg of slip the edge ploughs instead of holding
-    const ab = Math.abs(bet), ab2 = ab > Math.PI / 2 ? Math.PI - ab : ab; const plough = lerp(lerp(.66, .30, ice), .88, powder); grip = lerp(grip, plough, smooth(.22, .75, ab2)); const vl = vt.dot(l), vf = vt.dot(f);
+    const ab = Math.abs(bet), ab2 = ab > Math.PI / 2 ? Math.PI - ab : ab; let plough = lerp(lerp(.66, .30, ice), .88, powder); if (this.w.peak) plough = Math.max(plough, lerp(1.30, 1.08, ice) * Math.sqrt(1 - n.y * n.y) / Math.max(.4, n.y)); /* on a steep face the edges bite in: a rider can side-slip and stop there, slowly on ice */ grip = lerp(grip, plough, smooth(.22, .75, ab2)); const vl = vt.dot(l), vf = vt.dot(f);
     let Fl = 0; if (s > .05) { const sl = clamp(vl / Math.max(s, 1.2), -1, 1); Fl = -N * grip * Math.tanh(Math.asin(sl) / b0); const stop = Math.abs(vl) * MASS / dt * .6; Fl = clamp(Fl, -stop, stop); } 
     if (this.wedge > .02 || s < 1.2) { const hold = -vl * MASS / dt * .35, mx = N * .9; Fl = lerp(Fl, clamp(hold, -mx, mx), Math.max(this.wedge, 1 - smooth(.4, 1.2, s))); }
     const mu = lerp(lerp(.042, .026, ice), .072, powder) + .048 * se * se + this.wedge * lerp(.34, .2, ice) + (rock ? .45 : 0); let Ff = -Math.sign(vf) * Math.min(N * mu, Math.abs(vf) * MASS / dt) - .30 * powder * vf * Math.abs(vf) * (N > 40 ? 1 : 0);
@@ -70,6 +70,11 @@ export class Skier {
     if (this.gf > 4.6) this.bal -= dt * 1.2; if (rock && s > 5) { this.bal -= dt * 2.4; this.emit('scrape', s); } if (this.bal <= 0) return this.crash('balance');
     if (s < .35 && !i.push) this.still += dt; else this.still = 0;
     if (d > LEG_MAX + .015) this.takeoff(i);
+  }
+  /** over a crevasse, in the air by speed or by a jump: who drops below its edge, or meets the far wall, is in it. h: the ground here, 9 m lower inside one */
+  pit(h) {
+    const g = this.w.gap(this.c.x, this.c.z); if (g < -.45) { this.over = Math.max(this.over || 0, -g); if (this.c.y > h + 9 - .30) return false; } else { const o = this.over; if (!o) return false; this.over = 0; if (this.c.y - h > .34) { if (o > .7) this.emit('gap', { w: o * 2 }); return false; } }
+    this.over = 0; this.w.gulf = false; this.crash('crevasse'); return true;
   }
   takeoff(i) {
     this.mode = 'air'; this.airTime = 0; this.spin = this.flip = 0; this.grabT = 0; this.grabName = null; this.basis(); const up = this.t1.copy(this.n).addScaledVector(this.lf, -Math.sin(this.phi) * .35).normalize(), z = this.t2.copy(this.fw).addScaledVector(up, -this.fw.dot(up)).normalize(), x = this.t3.crossVectors(up, z);
@@ -87,7 +92,7 @@ export class Skier {
     // limbs can still re-aim the body a little without any net momentum (the cat trick)
     const spinning = Math.abs(bx) + Math.abs(by) > .8; if (!spinning) { o.y += -i.steer * .9; o.x += i.pitch * .55; }
     o.applyQuaternion(q); const a = o.length(); if (a > 1e-6) { q.premultiply(qi.setFromAxisAngle(o.divideScalar(a), a * dt)); q.normalize(); }
-    const h = this.w.height(c.x, c.z, this.g), n = this.n.set(-this.g.x, 1, -this.g.z).normalize(), up = this.t2.set(0, 1, 0).applyQuaternion(q); const hgt = (c.y - h) * n.y; this.d = hgt; this.agl = Math.max(0, hgt - .86);
+    const h = this.w.height(c.x, c.z, this.g), n = this.n.set(-this.g.x, 1, -this.g.z).normalize(), up = this.t2.set(0, 1, 0).applyQuaternion(q); if (this.w.cracks && this.pit(h)) return; const hgt = (c.y - h) * n.y; this.d = hgt; this.agl = Math.max(0, hgt - .86);
     const vn = -v.dot(n); this.tti = vn > .1 ? Math.max(0, hgt - .8) / vn : 9; const tilt = Math.acos(clamp(up.dot(n), -1, 1));
     // spotting the landing: level out to the slope when nearly upright
     if (this.assist && this.tti < .75 && tilt > .01 && tilt < 1.15 && Math.abs(bx) < 3.2) { const ax = this.t3.crossVectors(up, n).normalize(), k = Math.min(tilt, dt * (1.0 + 2.4 * smooth(.75, .15, this.tti)) * this.assist * (spinning ? .6 : 1)); q.premultiply(qi.setFromAxisAngle(ax, k)); }
@@ -122,7 +127,8 @@ export class Skier {
     this.f.query(c.x, c.z, 6, 'R', o => { const dx = c.x - o.x, dy = (y - .75) - o.y, dz = c.z - o.z, r = Math.hypot(dx, dy * 1.15, dz), R = o.rad * .92 + .16; if (r < R && !this.invuln) { const nx = dx / r, ny = dy / r, nz = dz / r, vn = -(v.x * nx + v.y * ny + v.z * nz); c.x += nx * (R - r); c.y += ny * (R - r); c.z += nz * (R - r); if (vn > 5 && !this.w.peak) return this.crash('rock'); if (vn > 0) { v.x += nx * vn; v.y += ny * vn; v.z += nz * vn; } if (vn > .5) { this.bal -= vn * .1; this.emit('bump', vn); } } });
     this.w.solid?.touch(this); if (this.mode === 'crash') return;
     if (near < 1.1 && near > -.5 && s > 13 && !this.nm && this.mode !== 'crash') { this.nm = 1; this.emit('near', { d: near, s }); } if (near > 2) this.nm = 0;
-    if (Math.abs(c.x) > 960 || c.z > 4075 || c.z < 12) { this.off += dt; } else this.off = 0;
+    if (this.w.peak) { if (!(this.tick = ((this.tick || 0) + 1) % 24)) { const o = this.w.along(this.w.routes[0], c.x, c.z, this.o ||= {}); this.lost = Math.abs(o.d) > o.w + 95; } } else this.lost = Math.abs(c.x) > 960 || c.z > 4075 || c.z < 12;
+    if (this.lost) this.off += dt; else this.off = 0;
   }
   /** something upright and solid: a slow touch glances off and shuffles round it, a fast one hands the body over to the ragdoll with all its speed, so that it hits and wraps for real */
   strike(dx, dz, r, R, why, t, soft = 0) {

@@ -3,6 +3,7 @@
 // Each holds in rg the slope, in b the height and in a: how high a spot stands above its surroundings (A), how much it was scraped smooth (B).
 import * as THREE from 'three';
 import { Pass, U } from './shared.js';
+import { PEAK } from './mountains.js';
 
 const GEN = /* glsl */`
 float h1(ivec2 i, int s) { uint n = uint(i.x) * 1597334673u ^ uint(i.y) * 3812015801u ^ uint(s) * 2798796415u; n = (n ^ (n >> 15)) * 2246822519u; n ^= n >> 13; n *= 3266489917u; n ^= n >> 16; return float(n) / 4294967296.; }
@@ -30,11 +31,17 @@ void main(){ vec2 u = vUv, w = u + .012 * vec2(G(u, 5, 1), G(u, 5, 2)); float h 
   for (int i = 0; i < 24; i++) { ivec2 k = ivec2(i, 0); float n = floor(h1(k, 1) * 5.), ph = h1(k, 2), A = n < 1. ? 0. : (.4 + 2.4 * h1(k, 3)) / n / S * 1.5, a = 6.2831853 * (n * u.y + ph), x = (float((i * 7) % 24) + .5 + 1.3 * (h1(k, 4) - .5)) / 24. + A * sin(a) + .004 * sin(6.2831853 * (u.y * 2. + ph * 3.)), sl = A * n * 6.2831853 * cos(a), d = (fract(u.x - x + .5) - .5) * S / sqrt(1. + sl * sl), t = A > 0. ? sin(a) : 0., dp = .55 + .45 * h1(k, 5), gap = .13 + .05 * h1(k, 6);
     for (int j = -1; j <= 1; j += 2) { float e = abs(d - float(j) * gap), W = .050 + .035 * abs(t), D = dp * (.030 + .016 * float(j) * t); h += -D * smoothstep(W + .030, W - .025, e) + D * .42 * exp(-pow((e - W - .055) / .036, 2.)); } }
   gl_FragColor = vec4(h, sm, 0., 1.); }`;
+// the same tile on a real mountain, where nobody has skied: crust in long low ridges with the wind (u runs with it), broken off steeply, ripples between them, slabs that have slid a little
+const WILD = GEN + /* glsl */`
+void main(){ vec2 u = vUv, w = u + .016 * vec2(G(u, 5, 1), G(u, 5, 2)); float h = .10 * G(w, 5, 3) + .055 * G(w, 12, 4) + .024 * G(w, 27, 5) + .010 * G(w, 57, 6) + .0050 * G(u, 111, 7) + .0025 * G(u, 223, 8);
+  float g = smoothstep(-.25, .35, G(u, 3, 10)), a = 1. - abs(G(w, ivec2(6, 21), 9)), b = 1. - abs(G(w + .02 * G(u, 9, 12), ivec2(13, 44), 13)); h += g * (.075 * pow(a, 6.) + .030 * pow(b, 5.));
+  float e = G(w + .02 * G(u, 17, 21), ivec2(7, 17), 20); h += .045 * smoothstep(.02, .07, e) * (1. - g * .5) + .03 * smoothstep(-.02, .02, G(w, ivec2(11, 25), 22)); h += .003 * sin(6.2831853 * (70. * u.x + 6. * G(u, 7, 31))) * smoothstep(.1, .5, G(u, 5, 32));
+  gl_FragColor = vec4(h, 0., 0., 1.); }`;
 /** width of the tiles in metres and how their bytes turn back into slope and height; the last: which part of the height range lies below zero */
 export const TILE = { a: 5, b: 44, sa: 1.6, sb: .9, ha: .11, hb: .42 };
 export function snowTiles(r, n = 1024) {
   const H = new THREE.WebGLRenderTarget(n, n, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping });
   const fin = new Pass(`uniform sampler2D h; uniform vec4 k; void main(){ float q = 1. / ${n}.; vec4 c = texture2D(h, vUv); vec2 s = vec2(textureLod(h, vUv + vec2(q, 0.), 0.).r - textureLod(h, vUv - vec2(q, 0.), 0.).r, textureLod(h, vUv + vec2(0., q), 0.).r - textureLod(h, vUv - vec2(0., q), 0.).r) / (2. * q * k.x); float c0 = textureLod(h, vUv, 0.).r, up = c0 - (textureLod(h, vUv, 4.).r + textureLod(h, vUv, 5.5).r) * .5; gl_FragColor = vec4(s / k.y * .5 + .5, c0 / k.z + .4, k.w > .5 ? c.g : clamp(.5 + up * 22., 0., 1.)); }`, { h: { value: H.texture }, k: { value: new THREE.Vector4() } });
-  const o = [[NEAR, TILE.a, TILE.sa, TILE.ha, 0], [FAR, TILE.b, TILE.sb, TILE.hb, 1]].map(([f, ...k]) => { const p = new Pass(f), t = new THREE.WebGLRenderTarget(n, n, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping }); t.texture.anisotropy = 2; p.render(r, H); fin.u.k.value.set(...k); fin.render(r, t); p.m.dispose(); return t; });
+  const o = [[NEAR, TILE.a, TILE.sa, TILE.ha, 0], [PEAK ? WILD : FAR, TILE.b, TILE.sb, TILE.hb, 1]].map(([f, ...k]) => { const p = new Pass(f), t = new THREE.WebGLRenderTarget(n, n, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping }); t.texture.anisotropy = 2; p.render(r, H); fin.u.k.value.set(...k); fin.render(r, t); p.m.dispose(); return t; });
   H.dispose(); fin.m.dispose(); r.setRenderTarget(null); U.uSnowA.value = o[0].texture; U.uSnowB.value = o[1].texture; return o;
 }

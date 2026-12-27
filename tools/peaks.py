@@ -1,12 +1,14 @@
-"""Real mountains for the expedition mode, from the Copernicus GLO-30 elevation model.
-usage: python peaks.py dem_dir out_dir [id ...]
-dem_dir holds the Copernicus_DSM_COG_10_*.tif tiles. For every mountain: a descent line is searched on the real
-terrain from the summit, and two grids are written: the face (2 x 4 km @ 4 m) and the range around it (49 km @ 64 m)."""
-import sys, os, json, gzip, math
-import numpy as np, tifffile
-from scipy import ndimage as nd
-
-# id, name, range, metres, lat, lon
+"""Real mountains for the expedition mode.
+usage: python peaks.py data_dir out_dir [id ...]     (tools/sources.py fills data_dir)
+What is measured: elevation (Copernicus GLO-30, tops put back to their surveyed height), bare rock, snow, blue ice, the colour of the rock and the larger
+crevasses (Sentinel-2, a clear day), and the way down (tools/routes.py). A picture also shows ribs, runnels and ice cliffs that a 30 m elevation model misses:
+their light and shade is turned back into height. For every mountain one file is written: the ground of the run at 8 m, and the range round it (49 km) at 64 m."""
+import sys, os, json, gzip, math, heapq, glob, datetime, warnings
+import numpy as np, rasterio, shapely, pyarrow.parquet as pq
+from rasterio.warp import transform, reproject, Resampling; from rasterio.transform import from_origin; from rasterio.merge import merge
+from scipy import ndimage as nd; from scipy.spatial import cKDTree; from skimage.morphology import skeletonize; from skimage.measure import label, regionprops
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from routes import ROUTES, DAY, LEN
+warnings.filterwarnings('ignore'); A = sys.argv[1:] or ['.', '.']; DATA, OUT, WANT = A[0], A[1], A[2:]
 PEAKS = [('everest', 'Everest', 'Himalaya', 8849, 27.9881, 86.9250), ('k2', 'K2', 'Karakoram', 8611, 35.8808, 76.5158), ('kangchenjunga', 'Kangchenjunga', 'Himalaya', 8586, 27.7025, 88.1475),
     ('lhotse', 'Lhotse', 'Himalaya', 8516, 27.9617, 86.9330), ('makalu', 'Makalu', 'Himalaya', 8485, 27.8897, 87.0889), ('cho-oyu', 'Cho Oyu', 'Himalaya', 8188, 28.0942, 86.6608),
     ('dhaulagiri', 'Dhaulagiri I', 'Himalaya', 8167, 28.6983, 83.4875), ('manaslu', 'Manaslu', 'Himalaya', 8163, 28.5497, 84.5597), ('nanga-parbat', 'Nanga Parbat', 'Himalaya', 8126, 35.2372, 74.5892),
@@ -14,106 +16,181 @@ PEAKS = [('everest', 'Everest', 'Himalaya', 8849, 27.9881, 86.9250), ('k2', 'K2'
     ('gasherbrum-2', 'Gasherbrum II', 'Karakoram', 8034, 35.7581, 76.6533), ('shishapangma', 'Shishapangma', 'Himalaya', 8027, 28.3525, 85.7797),
     ('mont-blanc', 'Mont Blanc', 'Alps', 4806, 45.8326, 6.8652), ('monte-rosa', 'Monte Rosa', 'Alps', 4634, 45.9369, 7.8668), ('matterhorn', 'Matterhorn', 'Alps', 4478, 45.9763, 7.6586),
     ('jungfrau', 'Jungfrau', 'Alps', 4158, 46.5368, 7.9626), ('eiger', 'Eiger', 'Alps', 3967, 46.5775, 8.0053), ('grossglockner', 'Grossglockner', 'Alps', 3798, 47.0745, 12.6941)]
-TOP, START = 3270., 46.          # the summit is put at this height and place in the game; the true altitude is kept in the metadata
-ss = lambda x, a, b: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
+TOP = 3270.; R = 8000                                   # height of the summit in the game; half side of the square that is worked on, in metres
+ss = lambda x, a, b: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1)); blur = nd.gaussian_filter
+at10 = lambda a, e, n, order=1: nd.map_coordinates(a, [(R - n) / 10 - .5, (e + R) / 10 - .5], order=order, mode='nearest')
 
-def dem(folder, lat, lon, half=30000.):
-    """one array around the summit: (values, lat of row 0, lon of column 0, degrees per row, degrees per column)"""
-    dla, dlo = half / 111132., half / (111320. * math.cos(math.radians(lat)))
-    la0, la1, lo0, lo1 = math.floor(lat - dla), math.floor(lat + dla), math.floor(lon - dlo), math.floor(lon + dlo)
-    rows = []
-    for a in range(la1, la0 - 1, -1):
-        rows.append(np.hstack([tifffile.imread(f'{folder}/Copernicus_DSM_COG_10_N{a:02d}_00_E{b:03d}_00_DEM.tif').astype(np.float32) for b in range(lo0, lo1 + 1)]))
-    d = np.vstack(rows); n = rows[0].shape[0]
-    return d, la1 + 1, lo0, 1. / n, 1. / (rows[0].shape[1] / (lo1 - lo0 + 1))
+def wide(i):
+    """the 54 km around a summit at 60 m; the few places that no picture covers take what lies next to them"""
+    v = np.load(f'{DATA}/s2/{i}.wide.npz'); v = {b: v[b] for b in v.files}; no = v['B03'] == 0
+    if no.any(): k = tuple(nd.distance_transform_edt(no, return_distances=False, return_indices=True)); v = {b: a[k] for b, a in v.items()}
+    return v
 
-class Ground:
-    def __init__(self, folder, lat, lon):
-        self.d, self.la, self.lo, self.sla, self.slo = dem(folder, lat, lon)
-        self.lat, self.lon = lat, lon; self.kx = 111320. * math.cos(math.radians(lat)); self.ky = 111132.
-    def __call__(self, e, n, order=3):
-        """height at metres east / north of (lat, lon); pixels are points"""
-        r = (self.la - (self.lat + n / self.ky)) / self.sla; c = (self.lon + e / self.kx - self.lo) / self.slo
-        return nd.map_coordinates(self.d, [r, c], order=order, mode='nearest', prefilter=False if order < 2 else True)
-    def crop(self, pad=26000.):
-        """keep only what is needed, so that cubic sampling does not filter a whole mosaic every time"""
-        r = int((self.la - self.lat) / self.sla); c = int((self.lon - self.lo) / self.slo); kr = int(pad / self.ky / self.sla); kc = int(pad / self.kx / self.slo)
-        r0, c0 = max(0, r - kr), max(0, c - kc); self.d = self.d[r0:r + kr, c0:c + kc].copy(); self.la -= r0 * self.sla; self.lo += c0 * self.slo
-        self.co = nd.spline_filter(self.d, 3)
-    def at(self, e, n):
-        r = (self.la - (self.lat + n / self.ky)) / self.sla; c = (self.lon + e / self.kx - self.lo) / self.slo
-        return nd.map_coordinates(self.co, [r, c], order=3, mode='nearest', prefilter=False)
+class Place:
+    """everything known about one mountain, on a 10 m grid with north up"""
+    def __init__(s, p):
+        s.id, s.name, s.range, s.metres, s.lat, s.lon = p; z = np.load(f'{DATA}/s2/{s.id}.npz'); k = 0; s.xy = z['xy']; s.crs = f"EPSG:{int(z['epsg'])}"; s.when = str(z['dates'][k])[:10]
+        s.b = {b: z[b][k].astype(np.float32) for b in ('B02', 'B03', 'B04', 'B08')}; s.b['B11'] = nd.zoom(z['B11'][k].astype(np.float32), 2, order=1); s.look(); s.ground()
+    def feats(s, typ):
+        for r in pq.read_table(f'{DATA}/ov/{typ}_{s.id}.parquet').to_pylist():
+            c = dict((r.get('names') or {}).get('common') or []); r['name'] = c.get('en') or (r.get('names') or {}).get('primary'); r['g'] = shapely.from_wkb(r['geometry']); yield r
+    def en(s, lon, lat):
+        x, y = transform('EPSG:4326', s.crs, np.atleast_1d(lon).tolist(), np.atleast_1d(lat).tolist()); return np.array(x) - s.xy[0], np.array(y) - s.xy[1]
+    def look(s):
+        b = s.b; nds = (b['B03'] - b['B11']) / (b['B03'] + b['B11'] + 1); sn = ss(nds, .12, .48); v = b['B03'] + b['B04']; w = blur(v * sn, 5) / (blur(sn, 5) + .02)
+        # 20 m of short-wave infrared says where rock is, the 10 m picture where its edge runs: next to snow, what is clearly darker and not blue shade is rock
+        dark = ss(1 - v / (w + 1), .22, .5) * ss(b['B08'] / (b['B02'] + 1), .72, .95) * ss(blur(1 - sn, 3), .02, .2); s.rock = np.clip(np.maximum(1 - sn, dark), 0, 1)
+        s.dim = ss(b['B02'] / (b['B04'] + 1), 1.13, 1.27) * (1 - s.rock); lit = ss(b['B03'], 2200, 4200) * (1 - s.dim); s.ice = ss(b['B08'] / (b['B03'] + 1), .80, .62) * lit * (1 - s.rock) * ss(nds, .5, .8); s.lum = v * .5
+        m = (s.rock > .8) & (v > np.percentile(v[s.rock > .8], 45)) if (s.rock > .8).sum() > 500 else s.rock > .5; m = nd.binary_erosion(m) if m.sum() > 4000 else m; s.tone = [float(np.median(b[k][m])) / 1e4 for k in ('B04', 'B03', 'B02')] if m.any() else [.14, .12, .11]
+        wt = np.where(m, 1., 0.) + 1e-4; s.tint = [blur(wt * b[k] / (b['B03'] + 1), 7) / blur(wt, 7) for k in ('B04', 'B02')]; s.tw = blur(np.where(m, 1., 0.), 7)
+    def ground(s):
+        n = 2 * R // 10; H = s.dem(R, 10, Resampling.cubic)
+        Y, X = np.mgrid[0:n, 0:n]; pts = []
+        for q in s.feats('land'):
+            if q['class'] not in ('peak', 'saddle') or not q['elevation']: continue
+            a, b = (v[0] for v in s.en(q['g'].x, q['g'].y)); 
+            if abs(a) < R - 200 and abs(b) < R - 200: pts.append((s.metres if math.hypot(a, b) < 330 and abs(q['elevation'] - s.metres) < 25 else q['elevation'], a, b, q['class']))
+        for e, a, b, c in sorted(pts):   # 30 m cells wear sharp tops down: their surveyed heights are put back
+            r0, c0 = (R - b) / 10 - .5, (a + R) / 10 - .5; w = 9; rr, cc = int(r0), int(c0)
+            if c == 'peak': W = H[rr - w:rr + w + 1, cc - w:cc + w + 1]; k = np.unravel_index(np.argmax(W - 4 * np.hypot(*np.mgrid[-w:w + 1, -w:w + 1])), W.shape); r0, c0 = rr - w + k[0], cc - w + k[1]
+            d = e - H[min(max(int(round(r0)), 0), n - 1), min(max(int(round(c0)), 0), n - 1)]
+            if not (0 < d < 330 if c == 'peak' else abs(d) < 60): continue
+            H += d * np.exp(-np.hypot(Y - r0, X - c0) * 10 / (90 + d * .7))
+        a, b = ROUTES[s.id][0]; d = s.metres - H[int((R - b) / 10), int((a + R) / 10)]
+        if d > 0: H += d * np.exp(-(np.hypot(Y - (R - b) / 10 + .5, X - (a + R) / 10 + .5) * 10 / max(70, 1.1 * d)) ** 2)
+        s.H0 = H.copy(); s.H = H + .35 * np.clip(H - blur(H, 4), -25, 25) + s.shade_to_height(H)
+    def dem(s, half, cell, how):
+        T = list(s.tiles(half * 1.02)); m, mt = merge(T); n = 2 * half // cell; a = np.full((n, n), np.nan, np.float32)
+        reproject(m[0].astype(np.float32), a, src_transform=mt, src_crs=T[0].crs, dst_transform=from_origin(s.xy[0] - half, s.xy[1] + half, cell, cell), dst_crs=s.crs, resampling=how, dst_nodata=np.nan); return np.where(np.isnan(a), np.nanmin(a), a)
+    def tiles(s, half):
+        lon, lat = transform(s.crs, 'EPSG:4326', [s.xy[0] + a * half for a in (-1, 0, 1) for b in (-1, 0, 1)], [s.xy[1] + b * half for a in (-1, 0, 1) for b in (-1, 0, 1)])
+        for t in sorted(glob.glob(f'{DATA}/dem/**/*.tif', recursive=True)):
+            d = rasterio.open(t); b = d.bounds
+            if max(lon) > b.left and min(lon) < b.right and max(lat) > b.bottom and min(lat) < b.top: yield d
+    def sun(s):
+        """azimuth from north and height of the sun when the picture was taken (Sentinel-2 passes at 10.30 local solar time)"""
+        d = datetime.date.fromisoformat(s.when).timetuple().tm_yday; dec = math.radians(-23.44 * math.cos(2 * math.pi * (d + 10) / 365)); ha = math.radians(-22.5); la = math.radians(s.lat)
+        el = math.asin(math.sin(la) * math.sin(dec) + math.cos(la) * math.cos(dec) * math.cos(ha)); return math.atan2(-math.cos(dec) * math.sin(ha), math.sin(dec) * math.cos(la) - math.cos(dec) * math.sin(la) * math.cos(ha)), el
+    def shade_to_height(s, H):
+        az, el = s.sun(); I = s.lum; c = (1 - s.rock - s.dim).clip(0), s.dim, s.rock; mean = sum(k * blur(I * k, 9) / (blur(k, 9) + .02) for k in c); d = np.clip(I / (mean + 30) - 1, -.5, .5) * (1 - .55 * s.dim)
+        gy, gx = np.gradient(blur(H, 1), 10); hs = np.clip((-gx * math.sin(az) + gy * math.cos(az)) * math.cos(el) + math.sin(el), .02, 9) / np.sqrt(1 + gx * gx + gy * gy); d -= np.clip(hs / (blur(hs, 9) + .05) - 1, -.5, .5) * .8   # what the elevation model knows already
+        F = np.fft.fft2(d); f = np.fft.fftfreq(d.shape[0], 10); fx, fy = np.meshgrid(f, -f); w = fx * math.sin(az) + fy * math.cos(az); D = 2j * math.pi * w; fr = np.hypot(fx, fy)
+        band = (1 - np.exp(-(fr * 210) ** 2)) * np.exp(-(fr * 17) ** 2); h = np.real(np.fft.ifft2(-F * math.tan(el) * np.conj(D) / (np.abs(D) ** 2 + (2 * math.pi / 420) ** 2) * band)); return np.clip(h, -14, 14) * .85
 
-def summit(G):
-    a = np.arange(-600, 601, 10.); E, N = np.meshgrid(a, a); h = G.at(E, N); h[np.hypot(E, N) > 600] = -1e9
-    j, i = np.unravel_index(np.argmax(h), h.shape); return float(E[j, i]), float(N[j, i]), float(h[j, i])
+    # ---- the way down
+    def osm(s, a, b):
+        best = None
+        for f in s.feats('segment'):
+            if f['g'].geom_type != 'LineString' or f['subtype'] == 'rail': continue
+            q = np.array(f['g'].coords); x, y = s.en(q[:, 0], q[:, 1]); i = np.linspace(0, len(x) - 1, len(x) * 4); x, y = np.interp(i, np.arange(len(x)), x), np.interp(i, np.arange(len(y)), y)
+            da, db = np.hypot(x - a[0], y - a[1]), np.hypot(x - b[0], y - b[1]); k, l = da.argmin(), db.argmin()
+            if best is None or da[k] + db[l] < best[0]: best = da[k] + db[l], list(zip(x, y)), k, l
+        c, q, k, l = best; assert c < 320, (s.id, a, b, c); return q[k:l + 1] if k <= l else q[l:k + 1][::-1]
+    def leg(s, H, slp, a, b, wide=260):
+        """cheapest way from a to b: on snow, not uphill, not over a cliff"""
+        n = H.shape[0]; T = lambda p: (int(round((R - p[1]) / 10 - .5)), int(round((p[0] + R) / 10 - .5))); S, t = T(a), T(b); L = math.hypot(b[0] - a[0], b[1] - a[1]) + 1e-6; ux, uy = (b[0] - a[0]) / L, (b[1] - a[1]) / L
+        mv = [(i, j, math.hypot(i, j) * 10) for i in range(-2, 3) for j in range(-2, 3) if math.gcd(i, j) == 1]; best = {S: 0.}; back = {}; Q = [(0., S)]
+        while Q:
+            c, k = heapq.heappop(Q)
+            if k == t: break
+            if c > best[k]: continue
+            for i, j, l in mv:
+                r, q = k[0] + i, k[1] + j
+                if not (0 <= r < n and 0 <= q < n): continue
+                x, y = (q + .5) * 10 - R, R - (r + .5) * 10; v = (x - a[0]) * ux + (y - a[1]) * uy; w = abs((y - a[1]) * ux - (x - a[0]) * uy)
+                if v < -120 or v > L + 120 or w > wide: continue
+                g = (H[k] - H[r, q]) / l; e = c + l * (1 + 3.2 * s.rs[r, q] + max(.06 - g, 0) * 9 + max(-g, 0) * 22 + max(g - 1.05, 0) * 5 + max(slp[r, q] - 1.3, 0) * 3 + .0016 * w)
+                if e < best.get((r, q), 1e18): best[(r, q)] = e; back[(r, q)] = k; heapq.heappush(Q, (e, (r, q)))
+        p = [t]
+        while p[-1] != S: p.append(back[p[-1]])
+        return [((q + .5) * 10 - R, R - (r + .5) * 10) for r, q in p[::-1]]
+    def way(s):
+        H = blur(s.H0, 1.5); gy, gx = np.gradient(H, 10); slp = np.hypot(gx, gy); s.rs = blur(s.rock, 1); out = []; last = None
+        for w in ROUTES[s.id]:
+            q = s.osm(w[1], w[2]) if w[0] == 'osm' else [w]
+            if last is not None and math.hypot(last[0] - q[0][0], last[1] - q[0][1]) > 40: out += s.leg(H, slp, last, q[0])[1:]
+            out += q; last = q[-1]
+        def even(q): d = np.r_[0, np.cumsum(np.hypot(*np.diff(q, axis=0).T))]; k = np.r_[True, np.diff(d) > 1e-6]; t = np.arange(0, d[-1], 10.); return np.stack([np.interp(t, d[k], q[k, i]) for i in (0, 1)], 1)
+        q = even(np.array(out)); e = q[0].copy()   # a path on a map zigzags; no skier turns on a coin
+        for i in (0, 1): q[:, i] = nd.gaussian_filter1d(q[:, i], 3.2, mode='nearest'); q[:, i] += np.interp(np.arange(len(q)) * 10., [0, 60], [e[i] - q[0, i], 0])
+        for _ in range(400):   # and no bend tighter than about 48 m
+            u = np.diff(q, axis=0); h = np.unwrap(np.arctan2(u[:, 1], u[:, 0])); k = np.abs(h[4:] - h[:-4]) / 40.; w = np.zeros(len(q)); w[2:2 + len(k)] = ss(k, 1 / 62, 1 / 44); w[:4] = w[-4:] = 0
+            if w.max() < .3: break
+            w = np.clip(nd.gaussian_filter1d(nd.maximum_filter1d(w, 7), 2), 0, 1)[:, None]; w[:2] = w[-2:] = 0; q = even(q + w * (nd.gaussian_filter1d(q, 2, axis=0, mode='nearest') - q))
+        return even(q)[:LEN.get(s.id, 10 ** 6) // 10 + 1]
 
-def axes(th):
-    """game +z runs down the line (bearing th from north), game +x is to its left, as in three.js"""
-    f = np.array([math.sin(th), math.cos(th)]); return np.array([-f[1], f[0]]), f
+    def grade(s, q):
+        """cells of 30 m put false humps under a line that really runs down all the way: they are taken off, and the ground beside them follows"""
+        y = nd.gaussian_filter1d(at10(s.H, q[:, 0], q[:, 1]), 1.5); x = np.arange(len(q)) * 10.; v = y + .085 * x; B = []
+        for a in v:
+            B.append([a, 1])
+            while len(B) > 1 and B[-2][0] < B[-1][0]: a1, n1 = B.pop(); a0, n0 = B.pop(); B.append([(a0 * n0 + a1 * n1) / (n0 + n1), n0 + n1])
+        g = nd.gaussian_filter1d(np.concatenate([np.full(n, a) for a, n in B]) - .085 * x, 1.2); d = g - y; n = s.H.shape[0]; Y, X = np.mgrid[0:n, 0:n]; E, N = (X + .5) * 10 - R, R - (Y + .5) * 10
+        r, i = cKDTree(q).query(np.stack([E.ravel(), N.ravel()], 1), distance_upper_bound=170); ok = r < 170; f = np.zeros(n * n); f[ok] = d[i[ok]] * np.exp(-(r[ok] / 62) ** 2); s.H += f.reshape(n, n).astype(np.float32); return float(np.abs(d).max())
 
-def sample(G, s, th, x, z):
-    l, f = axes(th); dz = z - START; return G.at(s[0] + l[0] * x + f[0] * dz, s[1] + l[1] * x + f[1] * dz)
+    # ---- crevasses that the picture shows: thin dark lines in the snow of a glacier
+    def crevasses(s):
+        gy, gx = np.gradient(blur(s.H0, 2), 10); st = np.hypot(gx, gy); I = s.lum / (blur(s.lum, 6) + 50); xx, yy, xy = (nd.gaussian_filter(I, 1.15, order=o) for o in ((0, 2), (2, 0), (1, 1))); d = np.sqrt((xx - yy) ** 2 / 4 + xy ** 2); big = (xx + yy) / 2 + d; sm = (xx + yy) / 2 - d
+        r = np.where((big > 0) & (np.abs(sm) < big * .7), big, 0) * ss(s.lum, 1200, 2600) * (1 - ss(blur(s.rock, 2.5), .04, .3)) * ss(st, 1.0, .68) * ss(nd.maximum_filter(l2 := blur(s.lum, 1.6), 5) / (nd.minimum_filter(l2, 5) + 50), 2.1, 1.6); s.crev = np.clip(blur((r > .035).astype(np.float32), 5) * 3.2, 0, 1)
+        on = nd.binary_propagation(r > .06, mask=r > .032); sk = skeletonize(on); sk &= nd.convolve(sk.astype(int), np.ones((3, 3), int)) <= 3; L = label(sk, connectivity=2); out = []
+        for g in regionprops(L):
+            c = g.coords
+            if len(c) < 3: continue
+            o = np.argsort(c @ np.linalg.svd(c - c.mean(0), full_matrices=False)[2][0]); c = c[o]
+            for k in range(0, len(c), 8):
+                p = c[k:k + 9]
+                if len(p) < 3: continue
+                m = p.mean(0); _, e, V = np.linalg.svd(p - m, full_matrices=False); v = V[0]
+                if e[1] > .34 * e[0]: continue
+                l = np.ptp((p - m) @ v) * 5 + 6; w = float(r[p[:, 0], p[:, 1]].mean()); out.append(((m[1] + .5) * 10 - R, R - (m[0] + .5) * 10, math.atan2(-v[0], v[1]), l, w))
+        jx, jy, jxy = blur(gx0 := nd.sobel(I, 1), 0) ** 2, nd.sobel(I, 0) ** 2, gx0 * nd.sobel(I, 0); s.dirc = blur(jx - jy, 6), blur(2 * jxy, 6); return out
 
-def line(G, s, th):
-    """cheapest way down, one step of 16 m at a time: not too flat, not uphill, as little cliff as possible"""
-    D = 16.; xs = np.arange(-640, 641, D); zs = START + np.arange(0, 3920, D); X, Z = np.meshgrid(xs, zs); h = sample(G, s, th, X, Z)
-    gz, gx = np.gradient(h, D); steep = np.hypot(gx, gz)
-    nx = len(xs); cost = np.full(nx, 1e18); cost[nx // 2] = 0; back = np.zeros((len(zs), nx), int)
-    moves = np.arange(-2, 3)
-    for j in range(1, len(zs)):
-        C = np.full((len(moves), nx), 1e18)
-        for k, m in enumerate(moves):
-            src = np.arange(nx) - m; ok = (src >= 0) & (src < nx); ln = math.hypot(D, m * D)
-            g = (h[j - 1, src[ok]] - h[j, ok]) / ln
-            c = 1 + np.maximum(.16 - g, 0) * 14 + np.maximum(-g, 0) * 30 + np.maximum(g - .84, 0) * 9 + np.maximum(g - 1.2, 0) * 40 + np.maximum(steep[j, ok] - 1.0, 0) * 7 + .15 * abs(m)
-            C[k, ok] = cost[src[ok]] + c * ln
-        k = np.argmin(C, 0); cost = C[k, np.arange(nx)]; back[j] = np.arange(nx) - moves[k]
-    i = int(np.argmin(cost)); path = [i]
-    for j in range(len(zs) - 1, 0, -1): i = back[j, i]; path.append(i)
-    p = xs[path[::-1]]; drop = float(h[0, nx // 2] - h[-1, path[0]])
-    return float(cost.min()) - 2.2 * drop, zs, p, drop
+def frame(q):
+    """turn the map so that the run fits the smallest field; the run starts at the top"""
+    best = None
+    for t in range(0, 360, 2):
+        th = math.radians(t); f = np.array([math.sin(th), math.cos(th)]); l = np.array([-f[1], f[0]]); x, z = q @ l, q @ f; X, Z = np.ptp(x), np.ptp(z)
+        for w in (2048, 4096):
+            for h in (4096, 6144, 8192):
+                m = min(w - X, h - Z) / 2
+                if m < 285: continue
+                c = w * h * (1 + .25 * (z[0] - z.min()) / (Z + 1)) - min(m, 900) * 300
+                if best is None or c < best[0]: best = c, t, w, h, float((x.max() + x.min()) / 2), float(z.min() - (h - Z) / 2)
+    return best[1:]
 
 def pack(a, q):
     i = np.round(a / q).astype(np.int64); r = i.copy(); r[1:] -= i[:-1]; r[:, 1:] -= i[:, :-1]; r[1:, 1:] += i[:-1, :-1]; r[0] = np.diff(i[0], prepend=0); r[:, 0] = np.diff(i[:, 0], prepend=0)
-    assert np.abs(r[1:, 1:]).max() < 32767; v = r.copy(); v[0, 0] = 0; u = np.minimum((v << 1) ^ (v >> 63), 65535).astype(np.uint16)
-    return gzip.compress((u & 255).astype('u1').tobytes() + (u >> 8).astype('u1').tobytes(), 9, mtime=0), int(np.round(a[0, 0] / q))
+    assert np.abs(r[1:, 1:]).max() < 32767; v = r.copy(); v[0, 0] = 0; u = np.minimum((v << 1) ^ (v >> 63), 65535).astype(np.uint16); return (u & 255).astype('u1').tobytes() + (u >> 8).astype('u1').tobytes(), int(np.round(a[0, 0] / q))
+def plane(a): u = np.round(np.clip(a, 0, 1) * 255 / 5).astype(np.int16) * 5; d = u.copy(); d[:, 1:] -= u[:, :-1]; return (d & 255).astype('u1').tobytes()   # 51 steps are plenty, and pack well
 
-def build(folder, out, pid, name, rng_, metres, lat, lon):
-    G = Ground(folder, lat, lon); G.crop(); s = summit(G)
-    best = min((line(G, s, math.radians(a)) + (a,) for a in range(0, 360, 5)), key=lambda r: r[0]); _, zs, xp, drop, bearing = best; th = math.radians(bearing)
-    off = metres - TOP; lift = metres - s[2]   # 30 m cells wear a sharp summit down; what is missing is put back on the summit itself
-    # the line itself: rounded corners, and no sharper than a skier can follow
-    zr = np.arange(40, 4000, 20.); xr = nd.gaussian_filter1d(np.interp(zr, zs, xp), 3.5); xr -= xr[0]
-    for i in range(1, len(xr)): xr[i] = xr[i - 1] + np.clip(xr[i] - xr[i - 1], -18, 18)
-    xr = nd.gaussian_filter1d(xr, 1.2); xr -= xr[0]; width = np.interp(zr, [40, 120, 600, 3600, 4000], [30, 24, 20, 24, 34])
-    # the face, 4 m
-    x = (np.arange(512) - 256) * 4.; z = np.arange(1024) * 4.; X, Z = np.meshgrid(x, z); h = sample(G, s, th, X, Z) - off + lift * np.exp(-(X ** 2 + (Z - START) ** 2) / 150. ** 2)
-    NF, CF = 768, 64.; f = (np.arange(NF) - NF / 2) * CF; FX, FZ = np.meshgrid(f, f + 2048); H = sample(G, s, th, FX, FZ) - off + lift * np.exp(-(FX ** 2 + (FZ - START) ** 2) / 150. ** 2)
-    base = nd.map_coordinates(H, [(Z - 2048) / CF + NF / 2, X / CF + NF / 2], order=3, mode='nearest')
-    edge = np.minimum(np.minimum(X + 1024, 1020 - X), np.minimum(Z + 240, 4092 - Z)); inn = ss(edge, 0, 200); h = base * (1 - inn) + h * inn
-    # where the line runs over a cliff no ski can take, snow is laid into it: only there, and only along the line
-    zc = np.arange(0, 4093, 4.); cx = np.interp(zc, zr, xr); cl = nd.gaussian_filter1d(nd.map_coordinates(h, [zc / 4, cx / 4 + 256], order=1, mode='nearest'), 5); raw = cl.copy()
-    ds = np.hypot(4, np.diff(cx)); hi, lo = 1.04, .09; i0 = int(START / 4)
-    a = cl.copy(); b = cl.copy()
-    for i in range(i0 + 1, len(a)): a[i] = np.clip(a[i], a[i - 1] - hi * ds[i - 1], a[i - 1] - lo * ds[i - 1])
-    for i in range(len(b) - 2, i0 - 1, -1): b[i] = np.clip(b[i], b[i + 1] + lo * ds[i], b[i + 1] + hi * ds[i])
-    cl = a * .5 + b * .5; cl[:i0 + 1] = np.maximum(raw[:i0 + 1], cl[i0]); cl = nd.gaussian_filter1d(cl, 2)
-    slope = np.gradient(cx, 4.); lat_ = (X - cx[:, None] if len(cx) == len(z) else X - np.interp(z, zc, cx)[:, None]) / np.sqrt(1 + np.interp(z, zc, slope)[:, None] ** 2); W = np.interp(z, zr, width)[:, None]
-    m = ss(-np.abs(lat_), -(W + 46), -(W + 4)) * ss(z, 8, 44)[:, None]; tgt = np.interp(z, zc, cl)[:, None] + (h - np.interp(z, zc, raw)[:, None]) * .06
-    h = h * (1 - m) + tgt * m
-    pb, pbase = pack(h, .05); fb, fbase = pack(H, .5)
-    open(f'{out}/{pid}.face.bin', 'wb').write(pb); open(f'{out}/{pid}.range.bin', 'wb').write(fb)
-    on = nd.map_coordinates(h, [zr / 4, xr / 4 + 256], order=1); ang = np.degrees(np.arctan(-np.diff(on) / np.hypot(20, np.diff(xr)))); cut = np.abs(cl - raw)[i0:]
-    info = dict(id=pid, name=name, range=rng_, metres=metres, lat=lat, lon=lon, dem=round(s[2]), off=round(off, 1), bearing=bearing, drop=round(float(on[0] - on[-1])),
-                steep=round(float(np.percentile(ang, 97))), mean=round(float(ang.mean())), fill=[round(float(np.median(cut)), 1), round(float(np.percentile(cut, 95)), 1)],
-                face=dict(q=.05, base=pbase), far=dict(q=.5, base=fbase), x=[round(float(v), 2) for v in xr], w=[round(float(v), 1) for v in width])
-    print(f'{pid:14s} dem {s[2]:6.0f} bearing {bearing:3d} drop {info["drop"]:5d} mean {info["mean"]} steep {info["steep"]} fill {info["fill"]} {len(pb) // 1024}+{len(fb) // 1024} KB', flush=True)
-    return info
+def build(p):
+    s = Place(p); q = s.way(); eased = s.grade(q); t, w, h, cx, z0 = frame(q); th = math.radians(t); f = np.array([math.sin(th), math.cos(th)]); l = np.array([-f[1], f[0]]); x0 = -w / 2; off = s.metres - TOP
+    G = lambda X, Z: (l[0] * (X + cx) + f[0] * (Z + z0), l[1] * (X + cx) + f[1] * (Z + z0)); X, Z = np.meshgrid(x0 + np.arange(w // 8) * 8., np.arange(h // 8) * 8.); E, N = G(X, Z)
+    # the range, 64 m, middle of the field in the middle
+    NF, C = 768, 64.; a = (np.arange(NF) - NF / 2) * C; FX, FZ = np.meshgrid(a, a + h / 2); FE, FN = G(FX, FZ); RF, CF = 40000, 30; B = s.dem(RF, CF, Resampling.bilinear); far = nd.map_coordinates(blur(B, .8), [(RF - FN) / CF - .5, (FE + RF) / CF - .5], order=1, mode='nearest'); near = np.maximum(np.abs(FE), np.abs(FN)); k = ss(near, R - 100, R - 900); far = far * (1 - k) + at10(blur(s.H, 2), FE, FN) * k - off
+    v = wide(s.id); nds = (v['B03'] - v['B11']) / (v['B03'] + v['B11'] + 1); W = 27000; fr = nd.map_coordinates(ss(nds, .45, .1), [(W - FN) / 60 - .5, (FE + W) / 60 - .5], order=1, mode='constant', cval=.5); fr = fr * (1 - k) + at10(blur(s.rock, 2), FE, FN) * k
+    # the field: its outer strip runs over into the range
+    base = nd.map_coordinates(far, [(Z - h / 2) / C + NF / 2, X / C + NF / 2], order=1, mode='nearest'); e = np.minimum(np.minimum(X - x0, -x0 - 8 - X), np.minimum(Z, h - 8 - Z)); y = at10(s.H, E, N, 3) - off; m = ss(e, 40, 230); y = base * (1 - m) + y * m
+    cr = s.crevasses(); at = lambda a: at10(a, E, N); O = .5 * np.arctan2(s.dirc[1], s.dirc[0]); ang = (.5 * np.arctan2(at(s.dirc[1]), at(s.dirc[0])))   # direction of the gradient, i.e. across the crevasses, on the map
+    gx, gy = np.cos(ang), -np.sin(ang); ax = np.arctan2(gx * f[0] + gy * f[1], gx * l[0] + gy * l[1]) % math.pi / math.pi
+    P = np.stack([q @ l - cx, q @ f - z0], 1); C_ = []; dd = lambda x, z: np.hypot(P[:, 0] - x, P[:, 1] - z).min()
+    for e_, n_, an, le, st in cr:
+        x, z = l[0] * e_ + l[1] * n_ - cx, f[0] * e_ + f[1] * n_ - z0
+        if abs(x) > w / 2 - 140 or z < 60 or z > h - 60: continue
+        d = dd(x, z); 
+        if d > 900: continue
+        ux, uz = math.cos(an) * l[0] + math.sin(an) * l[1], math.cos(an) * f[0] + math.sin(an) * f[1]; C_.append((st * (1.6 if d < 250 else 1), round(x), round(z), round(math.atan2(uz, ux) % math.pi / math.pi * 255), round(min(le, 60)), min(255, round(st * 900))))
+    C_ = [c[1:] for c in sorted(C_, reverse=True)[:2600]]
+    tin = np.stack([np.clip(at(a)[::8, ::8] / 2, 0, 1) for a in (s.tint[0], s.tint[1])] + [np.clip(at(s.tw)[::8, ::8] * 4, 0, 1)]); pf, bf = pack(y, .1); pr, br = pack(far, .5)
+    body = [pf, plane(at(blur(s.rock, .5))), plane(at(blur(s.ice, .8))), plane(at(s.crev)), (ax * 255).astype('u1')[::4, ::4].tobytes(), (tin * 255).astype('u1').tobytes(), np.array(C_, np.int16).tobytes() if C_ else b'', pr, plane(fr)]
+    data = gzip.compress(b''.join(body), 9, mtime=0); open(f'{OUT}/{s.id}.bin', 'wb').write(data)
+    on = at10(s.H, q[:, 0], q[:, 1]); sn = at10(s.rs, q[:, 0], q[:, 1]); g = np.degrees(np.arctan(-np.gradient(nd.gaussian_filter1d(on, 2), 10)))
+    info = dict(id=s.id, name=s.name, range=s.range, metres=s.metres, lat=s.lat, lon=s.lon, off=round(off, 1), bearing=t, day=s.when, w=w, h=h, drop=round(float(on[0] - on[-1])), length=(len(q) - 1) * 10, steep=round(float(np.percentile(g, 97))), mean=round(float(np.degrees(np.arctan((on[0] - on[-1]) / (len(q) * 10))))), snow=round(float((sn < .5).mean() * 100)),
+        face=dict(q=.1, base=bf), far=dict(q=.5, base=br), cracks=len(C_), tone=[round(v, 3) for v in s.tone], p=[int(round(v * 10)) for v in P.ravel()])
+    print(f"{s.id:14s} {s.when} turn {t:3d} field {w}x{h} length {info['length']} drop {info['drop']} steep {info['steep']} snow {info['snow']}% crevasses {len(cr)}/{len(C_)} rock {s.rock.mean():.2f} eased {eased:.0f} m tone {info['tone']} {len(data) // 1024} KB", flush=True); return info
 
 if __name__ == '__main__':
-    folder, out, want = sys.argv[1], sys.argv[2], sys.argv[3:]; os.makedirs(out, exist_ok=True); idx = f'{out}/index.json'
-    have = {p['id']: p for p in json.load(open(idx))} if os.path.exists(idx) else {}
+    os.makedirs(OUT, exist_ok=True)
     for p in PEAKS:
-        if not want or p[0] in want:
-            have[p[0]] = build(folder, out, *p); json.dump([have[q[0]] for q in PEAKS if q[0] in have], open(idx, 'w'), separators=(',', ':'))
+        if not WANT or p[0] in WANT: json.dump(build(p), open(f'{OUT}/{p[0]}.json', 'w'), separators=(',', ':'))
+    have = [json.load(open(f'{OUT}/{p[0]}.json')) for p in PEAKS if os.path.exists(f'{OUT}/{p[0]}.json')]; json.dump([{k: v for k, v in i.items() if k != 'p'} for i in have], open(f'{OUT}/index.json', 'w'), separators=(',', ':'))

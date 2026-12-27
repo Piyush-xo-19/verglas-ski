@@ -1,82 +1,77 @@
-"""Portraits of the real mountains, rendered in Blender from the same elevation model the game is built from,
-with the line one skis drawn on the face. usage: python portraits.py dem_dir peaks_dir [id ...]"""
-import sys, os, json, math
+"""Portraits of the real mountains, rendered in Blender: the elevation the game is built from, rock, snow and ice where the satellite saw them,
+and the line one skis drawn on it. usage: python portraits.py data_dir peaks_dir [id ...]     (tools/sources.py fills data_dir)"""
+import sys, os, math
 import numpy as np, bpy
 from mathutils import Vector
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import peaks as P
+from scipy import ndimage as nd
+A = sys.argv[1:]; sys.argv = [sys.argv[0], *A]; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import peaks as P
+OUT = A[1]; FAR = 30000; LENS = 50.; W, H = 960, 600
 
-folder, out, want = sys.argv[1], sys.argv[2], sys.argv[3:]
-INFO = {p['id']: p for p in json.load(open(f'{out}/index.json'))}
+def picture(s):
+    """what lies on the ground, 10 m a pixel: the sun of the day of the picture is taken out as far as it goes, so that Blender's own sun can light it"""
+    n = s.rock.shape[0]; lum = s.lum / (P.blur(s.lum * s.rock, 25) / (P.blur(s.rock, 25) + .02) + 60); rock = np.stack([np.clip(s.tone[k] * np.clip(lum, .55, 1.7) * f, 0, .6) for k, f in enumerate((1.02, 1., .97))], -1) * .82
+    g = np.random.default_rng(3); no = sum(P.blur(g.standard_normal((n, n)), q) * q * a for q, a in ((1.2, .5), (3, .8), (8, .9))); k = P.ss(s.rock + .20 * no * (1 - np.abs(2 * s.rock - 1)), .42, .58)[..., None]; ice = np.clip(s.ice, 0, 1)[..., None]
+    snow = np.array([.83, .86, .90]) * (1 - ice) + np.array([.50, .68, .80]) * ice; c = snow * (1 - k) + rock * k; return np.concatenate([c, k], -1).astype(np.float32)
 
-def mesh(name, V, F, mat):
-    m = bpy.data.meshes.new(name); m.from_pydata(V, [], F); m.update(); m.polygons.foreach_set('use_smooth', [True] * len(m.polygons))
-    o = bpy.data.objects.new(name, m); bpy.context.scene.collection.objects.link(o); m.materials.append(mat); return o
+def image(name, a):
+    im = bpy.data.images.new(name, a.shape[1], a.shape[0], float_buffer=True, is_data=True); im.pixels.foreach_set(a[::-1].astype(np.float32).ravel()); im.pack(); return im
 
-def material():
-    """snow lies where it can: flanks steeper than about 45 degrees show rock, banded and broken"""
-    m = bpy.data.materials.new('mountain'); m.use_nodes = True; t = m.node_tree; N, L = t.nodes, t.links; N.clear()
+def material(name, im, bumpy):
+    m = bpy.data.materials.new(name); m.use_nodes = True; t = m.node_tree; N, L = t.nodes, t.links; N.clear()
     def n(kind, **kw):
         q = N.new(kind)
         for k, v in kw.items(): setattr(q, k, v)
         return q
-    def math_(op, a, b=None):
+    def m2(op, a, b):
         q = n('ShaderNodeMath', operation=op)
         for i, v in enumerate((a, b)):
-            if v is None: continue
             if isinstance(v, (int, float)): q.inputs[i].default_value = v
             else: L.new(v, q.inputs[i])
         return q.outputs[0]
-    geo = n('ShaderNodeNewGeometry'); sep = n('ShaderNodeSeparateXYZ'); L.new(geo.outputs['True Normal'], sep.inputs[0])
-    def noise(scale, detail=6., squash=(1, 1, 1)):
-        mp = n('ShaderNodeMapping'); mp.inputs['Scale'].default_value = squash; L.new(geo.outputs['Position'], mp.inputs['Vector'])
-        q = n('ShaderNodeTexNoise'); q.inputs['Scale'].default_value = scale; q.inputs['Detail'].default_value = detail; q.inputs['Roughness'].default_value = .68; L.new(mp.outputs[0], q.inputs['Vector']); return q.outputs['Fac']
-    big, fine, rib = noise(.0022), noise(.02, 5.), noise(.012, 4., (1, 1, .22))
-    k = math_('ADD', math_('SUBTRACT', 1., sep.outputs['Z']), math_('MULTIPLY', math_('SUBTRACT', rib, .5), .75))
-    k = math_('ADD', k, math_('MULTIPLY', math_('SUBTRACT', big, .5), .35))
-    mask = n('ShaderNodeMapRange'); mask.inputs['From Min'].default_value = .30; mask.inputs['From Max'].default_value = .36; L.new(k, mask.inputs['Value'])
-    rock = n('ShaderNodeValToRGB'); e = rock.color_ramp.elements; e[0].position = .35; e[0].color = (.028, .026, .027, 1); e[1].position = .7; e[1].color = (.16, .125, .10, 1); L.new(noise(.006, 7., (1, 1, 6)), rock.inputs['Fac'])
-    mix = n('ShaderNodeMix', data_type='RGBA'); L.new(mask.outputs[0], mix.inputs[0]); mix.inputs[6].default_value = (.80, .83, .87, 1); L.new(rock.outputs[0], mix.inputs[7])
-    bump = n('ShaderNodeBump'); bump.inputs['Strength'].default_value = .55; bump.inputs['Distance'].default_value = 28.; L.new(math_('ADD', fine, math_('MULTIPLY', rib, 1.6)), bump.inputs['Height'])
-    b = n('ShaderNodeBsdfPrincipled'); b.inputs['Roughness'].default_value = .78; L.new(mix.outputs[2], b.inputs['Base Color']); L.new(bump.outputs[0], b.inputs['Normal'])
+    geo = n('ShaderNodeNewGeometry'); tx = n('ShaderNodeTexImage', image=im, interpolation='Cubic'); mp = n('ShaderNodeMapping'); mp.inputs['Scale'].default_value = (1, 1, .3); L.new(geo.outputs['Position'], mp.inputs['Vector']); no = n('ShaderNodeTexNoise'); no.inputs['Scale'].default_value = .014; no.inputs['Detail'].default_value = 7.; no.inputs['Roughness'].default_value = .66; L.new(mp.outputs[0], no.inputs['Vector'])
+    b = n('ShaderNodeBsdfPrincipled'); b.inputs['Roughness'].default_value = .8; L.new(tx.outputs['Color'], b.inputs['Base Color'])
+    if bumpy: bu = n('ShaderNodeBump'); bu.inputs['Distance'].default_value = 34.; L.new(m2('ADD', m2('MULTIPLY', tx.outputs['Alpha'], .75), .22), bu.inputs['Strength']); L.new(no.outputs['Fac'], bu.inputs['Height']); L.new(bu.outputs[0], b.inputs['Normal'])
     # the air between: distant ridges fade into blue
-    cam = n('ShaderNodeCameraData'); haze = math_('SUBTRACT', 1., math_('POWER', 2.718, math_('MULTIPLY', math_('MAXIMUM', math_('SUBTRACT', cam.outputs['View Distance'], 6000.), 0.), -1 / 38000.)))
-    em = n('ShaderNodeEmission'); em.inputs['Color'].default_value = (.25, .40, .62, 1); sh = n('ShaderNodeMixShader'); L.new(haze, sh.inputs['Fac']); L.new(b.outputs[0], sh.inputs[1]); L.new(em.outputs[0], sh.inputs[2])
-    o = n('ShaderNodeOutputMaterial'); L.new(sh.outputs[0], o.inputs['Surface']); return m
+    cam = n('ShaderNodeCameraData'); hz = m2('SUBTRACT', 1., m2('POWER', 2.718, m2('MULTIPLY', m2('MAXIMUM', m2('SUBTRACT', cam.outputs['View Distance'], HAZE[0]), 0.), -1 / 52000.)))
+    em = n('ShaderNodeEmission'); em.inputs['Color'].default_value = (.27, .42, .64, 1); sh = n('ShaderNodeMixShader'); L.new(hz, sh.inputs['Fac']); L.new(b.outputs[0], sh.inputs[1]); L.new(em.outputs[0], sh.inputs[2]); o = n('ShaderNodeOutputMaterial'); L.new(sh.outputs[0], o.inputs['Surface']); return m
 
-def render(pid):
-    p = INFO[pid]; G = P.Ground(folder, p['lat'], p['lon']); G.crop(); s = P.summit(G); th = math.radians(p['bearing']); l, f = P.axes(th); lift = p['metres'] - s[2]
-    def hgt(E, N): return G.at(E, N) + lift * np.exp(-((E - s[0]) ** 2 + (N - s[1]) ** 2) / 110. ** 2)
-    bpy.ops.wm.read_factory_settings(use_empty=True); sc = bpy.context.scene
-    # fine near the summit, coarse far away: rings of one grid with stretched spacing
-    u = np.linspace(-1, 1, 700); d = 26000 * np.sign(u) * (.22 * np.abs(u) + .78 * np.abs(u) ** 3); E, N = np.meshgrid(s[0] + d, s[1] + d); H = hgt(E, N); n = len(u)
-    V = np.stack([E - s[0], N - s[1], H], -1).reshape(-1, 3).tolist(); idx = np.arange(n * n).reshape(n, n)
-    F = np.stack([idx[:-1, :-1], idx[:-1, 1:], idx[1:, 1:], idx[1:, :-1]], -1).reshape(-1, 4).tolist(); mesh('ground', V, F, material())
-    # the line, as laid in the game: x to the left of the way down, z along it
-    zr = 40 + 20 * np.arange(len(p['x'])); xr = np.array(p['x']); zz = np.arange(46, 3941, 24.); xx = np.interp(zz, zr, xr)
-    le = s[0] + l[0] * xx + f[0] * (zz - P.START); ln = s[1] + l[1] * xx + f[1] * (zz - P.START); lh = hgt(le, ln) + 16
-    cu = bpy.data.curves.new('line', 'CURVE'); cu.dimensions = '3D'; cu.bevel_depth = 11; sp = cu.splines.new('POLY'); sp.points.add(len(zz) - 1)
-    for i in range(len(zz)): sp.points[i].co = (le[i] - s[0], ln[i] - s[1], lh[i], 1)
-    red = bpy.data.materials.new('red'); red.use_nodes = True; t = red.node_tree; e = t.nodes.new('ShaderNodeEmission'); e.inputs['Color'].default_value = (.95, .09, .015, 1); e.inputs['Strength'].default_value = 1.2; t.links.new(e.outputs[0], t.nodes['Material Output'].inputs['Surface'])
-    cu.materials.append(red); sc.collection.objects.link(bpy.data.objects.new('line', cu))
-    # camera: out beyond the foot of the line, off to one side, high enough to see the summit and the face
-    top = Vector((0, 0, p['metres'])); mid = Vector((float(le[len(le) // 2] - s[0]), float(ln[len(ln) // 2] - s[1]), float(lh[len(lh) // 2])))
-    def sees(c, t_):
-        k = np.linspace(.03, .97, 120); pt = np.array(c)[None] + (np.array(t_) - np.array(c))[None] * k[:, None]; return bool(np.all(hgt(pt[:, 0] + s[0], pt[:, 1] + s[1]) < pt[:, 2] + 5))
-    cam_at = None
-    for up in (-600, -200, 300, 900, 1600, 2600):
-        for da in (22, -22, 40, -40, 0):
-            a = th + math.radians(da); c = Vector((math.sin(a) * 7600, math.cos(a) * 7600, p['metres'] + up)); c.z = max(c.z, float(hgt(np.array([c.x + s[0]]), np.array([c.y + s[1]]))[0]) + 500)
-            if sees(c, top + Vector((0, 0, 30))) and sees(c, mid + Vector((0, 0, 30))): cam_at = c; break
-        if cam_at: break
-    cam_at = cam_at or Vector((math.sin(th) * 7000, math.cos(th) * 7000, p['metres'] + 2600))
-    aim = top.lerp(mid, .62); cam = bpy.data.cameras.new('c'); cam.lens = 45; cam.clip_end = 200000; o = bpy.data.objects.new('c', cam); sc.collection.objects.link(o); o.location = cam_at; o.rotation_euler = (aim - cam_at).to_track_quat('-Z', 'Y').to_euler(); sc.camera = o
-    # low sun from the side of the camera, so that ribs throw shadows
-    sun = bpy.data.lights.new('sun', 'SUN'); sun.energy = 4.2; sun.color = (1., .83, .62); sun.angle = math.radians(.6); so = bpy.data.objects.new('sun', sun); sc.collection.objects.link(so)
-    az = math.atan2(cam_at.x, cam_at.y) + math.radians(68); el = math.radians(20); sd = Vector((math.sin(az) * math.cos(el), math.cos(az) * math.cos(el), math.sin(el))); so.rotation_euler = sd.to_track_quat('Z', 'Y').to_euler()
-    w = bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True; t = w.node_tree; bg = t.nodes['Background']; tc = t.nodes.new('ShaderNodeTexCoord'); sx = t.nodes.new('ShaderNodeSeparateXYZ'); t.links.new(tc.outputs['Generated'], sx.inputs[0]); r = t.nodes.new('ShaderNodeValToRGB'); e = r.color_ramp.elements; e[0].position = 0.; e[0].color = (.42, .55, .74, 1); e[1].position = .45; e[1].color = (.025, .075, .22, 1); t.links.new(sx.outputs['Z'], r.inputs['Fac']); t.links.new(r.outputs[0], bg.inputs['Color']); bg.inputs['Strength'].default_value = .85
-    sc.render.engine = 'CYCLES'; sc.cycles.samples = 24; sc.cycles.use_denoising = True; sc.cycles.max_bounces = 3; sc.render.resolution_x, sc.render.resolution_y = 960, 600
-    sc.view_settings.view_transform = 'AgX'; sc.view_settings.look = 'AgX - Medium High Contrast'; sc.render.image_settings.file_format = 'WEBP'; sc.render.image_settings.quality = 82
-    sc.render.filepath = os.path.abspath(f'{out}/{pid}.webp'); bpy.ops.render.render(write_still=True); print('done', pid, flush=True)
+def sheet(name, x, y, z, half, mat, hole=None):
+    n, m = z.shape; X, Y = np.meshgrid(x, y); me = bpy.data.meshes.new(name); idx = np.arange(n * m).reshape(n, m); F = np.stack([idx[:-1, :-1], idx[1:, :-1], idx[1:, 1:], idx[:-1, 1:]], -1)
+    if hole: cx, cy = (X[:-1, :-1] + X[1:, 1:]) / 2, (Y[:-1, :-1] + Y[1:, 1:]) / 2; F = F[~((np.abs(cx) < hole) & (np.abs(cy) < hole))]
+    F = F.reshape(-1, 4); me.vertices.add(n * m); me.vertices.foreach_set('co', np.stack([X, Y, z], -1).astype(np.float32).ravel()); me.loops.add(F.size); me.loops.foreach_set('vertex_index', F.astype(np.int32).ravel()); me.polygons.add(len(F)); me.polygons.foreach_set('loop_start', np.arange(0, F.size, 4, dtype=np.int32)); me.polygons.foreach_set('use_smooth', [True] * len(F))
+    uv = me.uv_layers.new(name='UVMap'); U = np.stack([(X + half) / (2 * half), (Y + half) / (2 * half)], -1).reshape(-1, 2)[F.ravel()]; uv.data.foreach_set('uv', U.astype(np.float32).ravel()); me.update(calc_edges=True); me.materials.append(mat); o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o)
 
-for p in P.PEAKS:
-    if not want or p[0] in want: render(p[0])
+def view(hgt, q, h, top):
+    """the place in the air from which most of the line is seen, not too far away and not straight from above"""
+    best = None; pick = np.linspace(0, len(q) - 1, 70).astype(int); T = np.stack([q[pick, 0], q[pick, 1], h[pick] + 25], -1); mid = (T.min(0) + T.max(0)) / 2; mid[2] = (T[:, 2].max() * .55 + T[:, 2].min() * .45); k = np.linspace(.02, .985, 150)[:, None]; tan = 18. / LENS
+    for az in np.arange(0, 360, 12):
+        for el in (8, 14, 20, 27, 35):
+            a, e = math.radians(az), math.radians(el); d = np.array([math.sin(a) * math.cos(e), math.cos(a) * math.cos(e), math.sin(e)]); r = np.array([-math.cos(a), math.sin(a), 0.]); u = np.cross(d, r) * (1 if np.cross(d, r)[2] > 0 else -1); v = T - mid; away = v @ d; far = max((np.abs(v @ r) / (tan * .74) + away).max(), (np.abs(v @ u) / (tan * H / W * .74) + away).max(), 4200.); c = mid + d * far
+            if c[2] < hgt([c[0]], [c[1]])[0] + 250: continue
+            p = c[None, None] + (T[None] - c[None, None]) * k[:, None]; free = (hgt(p[..., 0], p[..., 1]) < p[..., 2] + 4).all(0); score = free.mean() + .30 * free[:6].mean() - .000012 * far - .006 * abs(el - 17) - (.0 if free[0] else .4)
+            if best is None or score > best[0]: best = (score, c, mid, free.mean(), az, el, far)
+    return best
+
+def render(p):
+    s = P.Place(p); q = s.way(); s.grade(q); q = np.asarray(q); bpy.ops.wm.read_factory_settings(use_empty=True); sc = bpy.context.scene; R = P.R
+    x = np.arange(-R + 5, R, 12.); near = P.at10(s.H, *np.meshgrid(x, x)); y = np.arange(-FAR, FAR + 1, 100.); B = s.dem(FAR + 1000, 50, P.Resampling.bilinear); rows, cols = (FAR + 1000 - y) / 50 - .5, (y + FAR + 1000) / 50 - .5; far = nd.map_coordinates(P.blur(B, .8), np.meshgrid(rows, cols, indexing='ij'), order=1)
+    X, Y = np.meshgrid(x, x); e = np.maximum(np.abs(X), np.abs(Y)); k = P.ss(e, R - 60, R - 900); near = nd.map_coordinates(far, [(Y + FAR) / 100, (X + FAR) / 100], order=1) * (1 - k) + near * k
+    def hgt(a, b): a, b = np.asarray(a, float), np.asarray(b, float); i = np.maximum(np.abs(a), np.abs(b)) < R - 20; return np.where(i, nd.map_coordinates(near, [(b + R - 5) / 12, (a + R - 5) / 12], order=1, mode='nearest'), nd.map_coordinates(far, [(b + FAR) / 100, (a + FAR) / 100], order=1, mode='nearest'))
+    lh = hgt(q[:, 0], q[:, 1]); score, c, mid, seen, az, el, away = view(hgt, q, lh, s.metres); HAZE[0] = away * .95
+    v = P.wide(s.id); nds = (v['B03'] - v['B11']) / (v['B03'] + v['B11'] + 1); rk = P.ss(nds, .45, .1); wide = np.array([.80, .84, .89]) * (1 - rk[..., None]) + np.clip(np.stack([v[b] / 1e4 for b in ('B04', 'B03', 'B02')], -1) * .9, .05, .4) * rk[..., None]; half = 27000
+    sheet('range', y, y, far - 25 * (np.maximum(*np.abs(np.meshgrid(y, y))) < R), half, material('range', image('wide', np.concatenate([wide, rk[..., None]], -1)), False), R - 150); sheet('mountain', x, x, near, R, material('mountain', image('near', picture(s)), True))
+    cu = bpy.data.curves.new('line', 'CURVE'); cu.dimensions = '3D'; cu.bevel_depth = away * .00125; sp = cu.splines.new('POLY'); sp.points.add((len(q) - 1) // 2)
+    for i in range(len(sp.points)): sp.points[i].co = (q[i * 2, 0], q[i * 2, 1], lh[i * 2] + 6 + away * .0008, 1)
+    red = bpy.data.materials.new('red'); red.use_nodes = True; t = red.node_tree; em = t.nodes.new('ShaderNodeEmission'); em.inputs['Color'].default_value = (.95, .09, .015, 1); em.inputs['Strength'].default_value = 1.25; t.links.new(em.outputs[0], t.nodes['Material Output'].inputs['Surface']); cu.materials.append(red); lo = bpy.data.objects.new('line', cu); lo.visible_shadow = lo.visible_diffuse = lo.visible_glossy = False; sc.collection.objects.link(lo)
+    cam = bpy.data.cameras.new('c'); cam.lens = LENS; cam.clip_end = 200000; o = bpy.data.objects.new('c', cam); sc.collection.objects.link(o); o.location = c; o.rotation_euler = (Vector(mid) + Vector((0, 0, away * .018)) - Vector(c)).to_track_quat('-Z', 'Y').to_euler(); sc.camera = o
+    # low sun from the side of the camera where the line itself lies in the light
+    def lit(side): a = math.radians(az + side); d = np.array([math.sin(a), math.cos(a)]); r = np.arange(60, 5000, 60.)[:, None]; i = np.linspace(0, len(q) - 1, 60).astype(int); return (hgt(q[i, 0] + d[0] * r, q[i, 1] + d[1] * r) < lh[i] + 10 + r * math.tan(math.radians(27))).all(0).mean()
+    side = max((62, -62), key=lit); a, e = math.radians(az + side), math.radians(27); sd = Vector((math.sin(a) * math.cos(e), math.cos(a) * math.cos(e), math.sin(e))); sun = bpy.data.lights.new('sun', 'SUN'); sun.energy = 4.3; sun.color = (1., .87, .70); sun.angle = math.radians(.6); so = bpy.data.objects.new('sun', sun); sc.collection.objects.link(so); so.rotation_euler = sd.to_track_quat('Z', 'Y').to_euler()
+    w = bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True; t = w.node_tree; bg = t.nodes['Background']; tc = t.nodes.new('ShaderNodeTexCoord'); sx = t.nodes.new('ShaderNodeSeparateXYZ'); t.links.new(tc.outputs['Generated'], sx.inputs[0]); r = t.nodes.new('ShaderNodeValToRGB'); g = r.color_ramp.elements; g[0].position = 0.; g[0].color = (.42, .56, .76, 1); g[1].position = .42; g[1].color = (.025, .08, .24, 1); t.links.new(sx.outputs['Z'], r.inputs['Fac']); t.links.new(r.outputs[0], bg.inputs['Color']); bg.inputs['Strength'].default_value = .8
+    sc.render.engine = 'CYCLES'; sc.cycles.samples = int(os.environ.get('SAMPLES', 16)); sc.cycles.use_denoising = True; sc.cycles.max_bounces = 3; sc.render.resolution_x, sc.render.resolution_y = W, H; sc.view_settings.view_transform = 'AgX'; sc.view_settings.look = 'AgX - High Contrast'; sc.render.image_settings.file_format = 'WEBP'; sc.render.image_settings.quality = 82
+    sc.render.filepath = os.path.abspath(f'{OUT}/{s.id}.webp'); bpy.ops.render.render(write_still=True); print(f'done {s.id} from {az} at {el} degrees, {away / 1000:.1f} km, {seen * 100:.0f}% of the line in view', flush=True)
+
+HAZE = [6000.]
+if __name__ == '__main__':
+    for p in P.PEAKS:
+        if len(A) < 3 or p[0] in A[2:]: render(p)

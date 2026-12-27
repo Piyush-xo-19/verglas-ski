@@ -1,16 +1,17 @@
 // Uniforms and GLSL shared by every material in the game, so that snow, rock, trees and skier all sit in the same air and light.
 import * as THREE from 'three';
+import { FW, FH } from './mountains.js';
 
-export const PLAY = { x0: -1024, z0: 0, w: 2048, h: 4096 };
+export const PLAY = { x0: -FW / 2, z0: 0, w: FW, h: FH };   // 2048 by 4096 m at home; each real mountain has its own
 const v3 = (x = 0, y = 0, z = 0) => ({ value: new THREE.Vector3(x, y, z) });
 export const U = {
   uTime: { value: 0 }, uSunDir: v3(0, 1, 0), uSunCol: v3(1, 1, 1), uSkyCube: { value: null },
-  uShade: { value: null }, uDust: { value: 0 }, uSnowA: { value: null }, uSnowB: { value: null }, uTreeShade: { value: null }, uH: { value: null }, uMask: { value: null }, uFar: { value: null }, uFarN: { value: null }, uNoise: { value: null },
+  uShade: { value: null }, uDust: { value: 0 }, uSnowA: { value: null }, uSnowB: { value: null }, uTreeShade: { value: null }, uH: { value: null }, uMask: { value: null }, uFar: { value: null }, uFarN: { value: null }, uFarM: { value: null }, uNoise: { value: null },
   uHaze: { value: new THREE.Vector4(5.5e-5, 1700, 1400, 0) },     // density, base height, scale height, extra uniform fog
   uValley: { value: new THREE.Vector4(6e-3, 1500, 55, 1) },       // valley cloud: density, top, softness, brightness
   uPow: { value: new THREE.Vector4(1, 1, 1, 0) },                   // powder thrown into the air by an avalanche: its colour, and how much of it
   uWind: { value: new THREE.Vector2(3, 1) }, uFocus: v3(), uShadowR: { value: 50 },
-  uTrailN: { value: null }, uTrailF: { value: null }, uTrailC: { value: new THREE.Vector4(0, 0, 40, 400) }, uSnowfall: { value: 0 }, uAlt: { value: 0 }, uFrame: { value: 0 }, uPix: { value: 1 }, uThin: v3(1, 1, 0), uSH: { value: Array.from({ length: 9 }, () => new THREE.Vector3()) },
+  uTrailN: { value: null }, uTrailF: { value: null }, uTrailC: { value: new THREE.Vector4(0, 0, 40, 400) }, uSnowfall: { value: 0 }, uAlt: { value: 0 }, uDet: { value: null }, uGust: { value: new THREE.Vector2(1, 0) }, uTint: { value: null }, uTone: v3(.2, .18, .15), uFarK: { value: null }, uFrame: { value: 0 }, uPix: { value: 1 }, uThin: v3(1, 1, 0), uSH: { value: Array.from({ length: 9 }, () => new THREE.Vector3()) },
 };
 
 export const AIR = /* glsl */`

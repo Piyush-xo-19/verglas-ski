@@ -1,6 +1,6 @@
 # VERGLAS
 
-A cinematic downhill skiing game that runs in the browser (three.js, WebGL 2). Four kilometres of mountain, three lines that meet in a village, four events, and skis that are simulated rather than animated. Alone or with up to three friends on the same mountain. Plays on keyboard and mouse, controller or touch.
+A cinematic downhill skiing game that runs in the browser (three.js, WebGL 2). Four kilometres of mountain, three lines that meet in a village, four events, and skis that are simulated rather than animated. Alone or with up to four friends on the same mountain. Plays on keyboard and mouse, controller or touch.
 
 ## Play
 
@@ -55,11 +55,19 @@ Every event runs on each of the three lines, at dawn, noon, golden hour or in a 
 
 ## 8000 m peaks and the Alps
 
-**8000 m peaks and the Alps** on the title screen opens twenty real mountains: all fourteen eight-thousanders, and Mont Blanc, Monte Rosa, the Matterhorn, the Jungfrau, the Eiger and the Grossglockner. The shape of each one, and of the ranges around it, is cut from the Copernicus GLO-30 elevation model (one height every 30 m). You start on the summit and ride 4 km of a line searched on that terrain, 1.5 to 3.3 km down. The altitude on screen is the true one, and the air is as thin as it is up there.
+**8000 m peaks and the Alps** on the title screen opens twenty real mountains: all fourteen eight-thousanders, and Mont Blanc, Monte Rosa, the Matterhorn, the Jungfrau, the Eiger and the Grossglockner. You start on the summit and follow a route that is climbed or skied there: the South Col route on Everest from the summit to base camp, the Bottleneck, the Shoulder and the south face on K2, the Diamir face on Nanga Parbat. The runs are 2.5 to 11 km long. The altitude on screen is the true one, and the air is as thin as it is up there.
 
-What is not real: the snow, the rock's ledges and ribs finer than 30 m, and snow laid into the line where it would otherwise run over a cliff. The lines were computed from the elevation data; they are not the routes mountaineers or ski mountaineers have taken. Each mountain has its own way down (`src/mountains.js`): its named ridges, couloirs, rock bands, ice faces, seracs and glaciers at their approximate altitudes, with camps (tents) or huts where the accounts put them. The names and heights come from climbing and ski-descent accounts; the ground under them is shaped by the game, on a line that is not the climbing route. A fixed rope runs down one side. Crevasses lie all over the mountain and crowd on the glaciers; those across the line can be jumped or passed on the snow bridge at one side. Rock does not make you fall here. Free ride only, alone for now, and not in the single-file version.
+What is measured:
 
-`tools/peaks.py` cuts the terrain and searches the lines, `tools/portraits.py` renders the pictures in Blender.
+- **Shape:** Copernicus GLO-30, one height every 30 m, for each mountain and the ranges around it; summits and saddles are put back to their surveyed heights.
+- **Ground:** where there is rock, snow and blue ice, the colour of the rock, and the larger crevasses, read from Sentinel-2 satellite pictures of one clear day (10 m a pixel). The light and shade in the same pictures adds ribs, runnels and ice cliffs that the elevation model misses.
+- **Line:** `tools/routes.py`, from climbing routes, summits, saddles and camps mapped in OpenStreetMap, and from the pictures. Between those points the line is approximate.
+
+What the game makes up: everything finer than about 10 m. That is the shape of the snow underfoot, blocks and ledges, the walls of the couloirs, most crevasses, the ropes, boot tracks and tents. Named places (`src/mountains.js`) stand at the altitudes that climbing and ski-descent accounts give. Where the measured ground has a hump or a wall on the line that comes from its 30 m grid, the line is eased by a few metres. It is a game, not a guide: do not use it to plan a tour.
+
+Slopes are steeper than any piste. Brake early, side-slip, and turn where it is wide: skis hold on 50 degrees of snow and much less on ice. Crevasses across the line can be jumped or passed on the snow bridge. Rock does not make you fall here. Free ride only, alone for now, and not in the single-file version.
+
+`tools/sources.py` downloads the open data, `tools/peaks.py` builds the mountains from it, `tools/portraits.py` renders the pictures of the menu in Blender and `tools/camp.py` the tents.
 
 ## Riding with friends
 
@@ -118,7 +126,13 @@ The models ship gzipped. After rebuilding one: `gzip -9 -n -c skier.glb > assets
 
 ## Credits
 
-The real mountains use the Copernicus DEM GLO-30: © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme take no responsibility for how it is used here.
+The real mountains are built from open data:
+
+- Elevation: Copernicus DEM GLO-30, © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme take no responsibility for how it is used here.
+- Ground: contains modified Copernicus Sentinel data 2021-2025, from the Sentinel-2 archive of Element 84 on AWS.
+- Routes and places: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the Open Database License, by way of [Overture Maps](https://overturemaps.org).
+
+Everything else:
 
 - [three.js](https://threejs.org), MIT licence
 - Human body: MakeHuman / MPFB base mesh and morph targets, CC0

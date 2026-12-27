@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { U, AIR, CLEARVIEW, matte } from './shared.js';
 import { ROCK } from './world.js';
+import { PEAK } from './mountains.js';
 const HT = [17, 12.5, 8, 4.2], RAD = [.23, .17, .11, .06], CROWN = [2.9, 2.3, 1.45, .62];   // height, trunk radius and how far the branches reach at body height
 const WIND = `float wv = aCol.g; { vec3 wp0 = (instanceMatrix * vec4(0., 0., 0., 1.)).xyz; float ph = dot(wp0.xz, vec2(.13, .17)); vec2 w = uWind * (.5 + .5 * sin(uTime * .9 + ph) + .25 * sin(uTime * 2.7 + ph * 3.1 + position.y)); transformed.xz += w * wv * .035; transformed.y += sin(uTime * 3.1 + ph + position.x * 2.) * wv * .012 * length(uWind); }`;
 export class Forest {
@@ -54,7 +55,7 @@ export class Forest {
     this.query(p.x, p.z, D1, 'T', o => { const d = Math.hypot(o.x - p.x, o.z - p.z, o.y - p.y); if (d < D0 && nn[o.t] < 160) { const k = nn[o.t]++; this.near[o.t][0].setMatrixAt(k, o.m); this.near[o.t][1].setMatrixAt(k, o.m); } else if (d < D1 + 3 && nm[o.t] < 1500) { const k = nm[o.t]++; this.midd[o.t][0].setMatrixAt(k, o.m); this.midd[o.t][1].setMatrixAt(k, o.m); } });
     const R = U.uShadowR.value + 16; this.query(focus.x, focus.z, R, 'T', o => { if (Math.hypot(o.x - focus.x, o.z - focus.z) < R && ns[o.t] < 200) { const k = ns[o.t]++; this.sh[o.t][0].setMatrixAt(k, o.m); this.sh[o.t][1].setMatrixAt(k, o.m); } });
     for (let t = 0; t < 4; t++) for (const [L, n] of [[this.near, nn], [this.midd, nm], [this.sh, ns]]) for (const m of L[t]) { m.count = n[t]; m.instanceMatrix.needsUpdate = true; m.visible = n[t] > 0; }
-    const nr = new Array(8).fill(0); this.query(p.x, p.z, 700, 'R', o => { const d = Math.hypot(o.x - p.x, o.z - p.z), i = o.t * 2 + (d < 45 ? 0 : 1); if (d < 200 + 220 * o.s && nr[i] < 400) this.rk[i].setMatrixAt(nr[i]++, o.m); }); this.rk.forEach((m, i) => { m.count = nr[i]; m.visible = nr[i] > 0; m.instanceMatrix.needsUpdate = true; });
+    const nr = new Array(8).fill(0); this.query(p.x, p.z, 700, 'R', o => { const d = Math.hypot(o.x - p.x, o.z - p.z), i = o.t * 2 + (d < 45 ? 0 : 1); if (d < (PEAK ? 110 + 150 * o.s : 200 + 220 * o.s) && nr[i] < 400) this.rk[i].setMatrixAt(nr[i]++, o.m); }); this.rk.forEach((m, i) => { m.count = nr[i]; m.visible = nr[i] > 0; m.instanceMatrix.needsUpdate = true; });
   }
 }
 
